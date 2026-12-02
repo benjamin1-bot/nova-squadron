@@ -26,7 +26,11 @@ func record_score(sc: int, wv: int) -> void:
 	if sc > int(sv.get("hs", 0)):
 		put_save("hs", sc)
 	var hs: Array = sv.get("hst", [])
-	hs.append([sc, wv])
+	hs.append([sc, wv, str(sv.get("name", "PILOT %d" % (cur_slot() + 1)))])
+	var all: Array = get_meta_val("hst", [])
+	all.append([sc, wv, str(sv.get("name", "PILOT %d" % (cur_slot() + 1)))])
+	all.sort_custom(func(a, b): return a[0] > b[0])
+	put_meta_val("hst", all.slice(0, 10))
 	hs.sort_custom(func(a, b): return a[0] > b[0])
 	put_save("hst", hs.slice(0, 10))
 
@@ -50,19 +54,53 @@ func get_carry() -> Dictionary:
 func set_carry(d: Dictionary) -> void:
 	carry = d
 
-func get_save() -> Dictionary:
+## Spielstände: drei Plätze wie in der HTML-Version (Abschnitt slot0..slot2), aktueller Platz unter meta/slot
+const SAVE := "user://prismwing.cfg"
+func cur_slot() -> int:
+	var cf := ConfigFile.new()
+	if cf.load(SAVE) != OK:
+		return 0
+	if cf.has_section("save") and not cf.has_section("slot0"):
+		for k in cf.get_section_keys("save"):
+			cf.set_value("slot0", k, cf.get_value("save", k))
+		cf.erase_section("save")
+		cf.save(SAVE)
+	return int(cf.get_value("meta", "slot", 0))
+
+func set_slot(i: int) -> void:
+	var cf := ConfigFile.new()
+	cf.load(SAVE)
+	cf.set_value("meta", "slot", i)
+	cf.save(SAVE)
+
+func get_slot(i: int) -> Dictionary:
 	var cf := ConfigFile.new()
 	var d := {}
-	if cf.load("user://prismwing.cfg") == OK:
-		for k in cf.get_section_keys("save"):
-			d[k] = cf.get_value("save", k)
+	if cf.load(SAVE) == OK and cf.has_section("slot%d" % i):
+		for k in cf.get_section_keys("slot%d" % i):
+			d[k] = cf.get_value("slot%d" % i, k)
 	return d
 
+func get_save() -> Dictionary:
+	return get_slot(cur_slot())
+
 func put_save(k: String, v) -> void:
+	var i := cur_slot()
 	var cf := ConfigFile.new()
-	cf.load("user://prismwing.cfg")
-	cf.set_value("save", k, v)
-	cf.save("user://prismwing.cfg")
+	cf.load(SAVE)
+	cf.set_value("slot%d" % i, k, v)
+	cf.save(SAVE)
+
+func get_meta_val(k: String, def = null):
+	var cf := ConfigFile.new()
+	cf.load(SAVE)
+	return cf.get_value("meta", k, def)
+
+func put_meta_val(k: String, v) -> void:
+	var cf := ConfigFile.new()
+	cf.load(SAVE)
+	cf.set_value("meta", k, v)
+	cf.save(SAVE)
 
 func save_crystals(n: int) -> void:
 	put_save("cr", n)

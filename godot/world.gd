@@ -15,6 +15,10 @@ var statics: Array = []     # {node, s, s0}
 var next_ground := 0.0
 var next_decor := 0.0
 var next_pillar := 0.0
+var next_deck := 0.0
+var next_ring := 0.0
+var deck_scenes: Array = []
+var ring_scene: PackedScene
 var ground_mat: StandardMaterial3D
 var water_mat: StandardMaterial3D
 var lava_mat: StandardMaterial3D
@@ -70,6 +74,14 @@ func setup(main) -> void:
 	next_ground = M.s - 40.0
 	next_decor = M.s + 15.0
 	next_pillar = M.s + 250.0
+	next_deck = M.s - 40.0
+	next_ring = M.s + 200.0
+	if HW.get("deck", false):
+		for nm in ["deck", "deck2"]:
+			if ResourceLoader.exists("res://assets/models/%s.glb" % nm):
+				deck_scenes.append(load("res://assets/models/%s.glb" % nm))
+		if ResourceLoader.exists("res://assets/models/stationring.glb"):
+			ring_scene = load("res://assets/models/stationring.glb")
 
 var lib_nodes := {}
 func _index_lib(n: Node) -> void:
@@ -318,6 +330,21 @@ func update(_dt: float) -> void:
 			if not in_tunnel(next_pillar) and not in_tunnel(next_pillar + 30.0) and not in_tunnel(next_pillar - 30.0):
 				spawn_pillar(next_pillar)
 			next_pillar += rng.randf_range(110.0, 190.0)
+	if not deck_scenes.is_empty():
+		while next_deck < ahead + 60.0:
+			if not in_tunnel(next_deck + 21.0) and not in_tunnel(next_deck - 21.0):
+				var dn: Node3D = (deck_scenes[rng.randi() % deck_scenes.size()] as PackedScene).instantiate()
+				M.assets._fix(dn, true)
+				dn.transform = M.frame(next_deck)
+				_add_static(dn, next_deck + 21.0 + 30.0, next_deck - 21.0)
+			next_deck += 42.0
+		while ring_scene != null and next_ring < ahead:
+			if not in_tunnel(next_ring):
+				var rn: Node3D = ring_scene.instantiate()
+				M.assets._fix(rn, true)
+				rn.transform = M.frame(next_ring)
+				_add_static(rn, next_ring + 30.0, next_ring - 10.0)
+			next_ring += rng.randf_range(260.0, 480.0)
 	while next_decor < ahead:
 		if not in_tunnel(next_decor):
 			spawn_decor(next_decor)

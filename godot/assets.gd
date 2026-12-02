@@ -81,7 +81,7 @@ func build(d: Dictionary, outline := true) -> StandardMaterial3D:
 			var ek = d.get("emap")
 			if ek != null:
 				m.emission_texture = tex(str(ek))
-				m.emission = Color.WHITE * em.v
+				m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	var tri: float = float(d.get("tri", 0.0))
 	var mk = d.get("map")
 	if mk != null and str(mk) != "":

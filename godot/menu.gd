@@ -93,35 +93,111 @@ func _back(v: VBoxContainer) -> void:
 	c.add_child(btn("ZURÜCK", show_main, 300, 58))
 
 # ---------- Hauptmenü ----------
+func _vs() -> Vector2:
+	return root.get_viewport_rect().size
+
+func _sbtn(txt: String, f: Callable, bg: Color, border: Color, fc: Color, w: float, h: float, fs: int, glow := Color(0, 0, 0, 0), rad := 14) -> Button:
+	var b := btn(txt, f, w, h, fs)
+	var n := _style(bg, border, rad)
+	if glow.a > 0.0:
+		n.shadow_color = glow
+		n.shadow_size = 14
+	var hv := n.duplicate() as StyleBoxFlat
+	hv.bg_color = bg.lightened(0.12)
+	var pr := n.duplicate() as StyleBoxFlat
+	pr.bg_color = bg.darkened(0.15)
+	b.add_theme_stylebox_override("normal", n)
+	b.add_theme_stylebox_override("hover", hv)
+	b.add_theme_stylebox_override("pressed", pr)
+	b.add_theme_color_override("font_color", fc)
+	b.add_theme_color_override("font_hover_color", fc)
+	b.add_theme_color_override("font_pressed_color", fc)
+	return b
+
+## Hauptmenü im Aufbau der HTML-Version: links Titel und Knöpfe, rechts Spielstände mit Namen und Schwierigkeit
 func show_main() -> void:
 	clear()
 	visible = true
-	var t := lab("PRISMWING", 92, Color(0.55, 0.95, 1.0))
-	t.position = Vector2(0, 40)
-	t.size = Vector2(1280, 110)
-	t.add_theme_constant_override("outline_size", 14)
+	var vs := _vs()
+	var K := vs.y / 585.0
+	var lx := vs.x * 0.04
+	var lw := vs.x * 0.42
+	var cx := lx + lw / 2.0
+	var t := lab("PRISM\nWING", int(46 * K), Color(0.5, 0.85, 1.0))
+	t.add_theme_constant_override("outline_size", int(10 * K))
+	t.add_theme_color_override("font_outline_color", Color(0.05, 0.2, 0.4, 0.8))
+	t.add_theme_constant_override("line_spacing", int(-10 * K))
+	t.position = Vector2(lx, 62 * K)
+	t.size = Vector2(lw, 110 * K)
 	root.add_child(t)
+	var st := lab("F L U G   D U R C H   D A S   T R Ü M M E R F E L D", int(14 * K), Color(0.75, 0.82, 0.92, 0.85))
+	st.position = Vector2(lx - 40, 176 * K)
+	st.size = Vector2(lw + 80, 24 * K)
+	root.add_child(st)
+	var ln := ColorRect.new()
+	ln.color = Color(0.37, 0.89, 1.0, 0.35)
+	ln.position = Vector2(cx - 50 * K, 210 * K)
+	ln.size = Vector2(100 * K, 2)
+	root.add_child(ln)
 	var s: Dictionary = M.get_save()
-	var sub := lab("◆ %d KRISTALLE   ·   REKORD %d" % [int(s.get("cr", 0)), int(s.get("hs", 0))], 22, Color(1.0, 0.85, 0.4))
-	sub.position = Vector2(0, 150)
-	sub.size = Vector2(1280, 40)
-	root.add_child(sub)
-	var g := GridContainer.new()
-	g.columns = 2
-	g.add_theme_constant_override("h_separation", 22)
-	g.add_theme_constant_override("v_separation", 16)
-	g.position = Vector2(200, 230)
-	root.add_child(g)
-	g.add_child(btn("▶  SPIELEN", func(): M.start_game(int(s.get("world", 0)))))
-	g.add_child(btn("◆  HANGAR", show_hangar))
-	g.add_child(btn("🌍  WELT WÄHLEN", show_worlds))
-	g.add_child(btn("⚙  EINSTELLUNGEN", show_settings))
-	g.add_child(btn("?  ANLEITUNG", show_help))
-	g.add_child(btn("★  BESTENLISTE", show_scores))
-	var hint := lab("Steuern: linke Bildschirmhälfte ziehen  ·  Schießen automatisch", 18, Color(0.7, 0.85, 0.95, 0.8))
-	hint.position = Vector2(0, 650)
-	hint.size = Vector2(1280, 30)
-	root.add_child(hint)
+	var ng := _sbtn("N E U E S   S P I E L", func(): M.start_game(int(s.get("world", 0))), Color(0.47, 0.86, 1.0), Color(0.75, 0.95, 1.0), Color(0.04, 0.08, 0.14), 310 * K, 56 * K, int(22 * K), Color(0.37, 0.89, 1.0, 0.35))
+	ng.position = Vector2(cx - 155 * K, 233 * K)
+	root.add_child(ng)
+	var hg := _sbtn("🔧  H A N G A R\n◆ %d KRISTALLE · UPGRADES" % int(s.get("cr", 0)), show_hangar, Color(1.0, 0.76, 0.3), Color(1.0, 0.88, 0.55), Color(0.2, 0.1, 0.02), 362 * K, 76 * K, int(17 * K), Color(1.0, 0.7, 0.2, 0.3))
+	hg.position = Vector2(cx - 181 * K, 309 * K)
+	root.add_child(hg)
+	var small := [["🏆  REKORDE", show_scores], ["📖  ANLEITUNG", show_help], ["⚙  OPTIONEN", show_settings], ["🛠  ENTWICKLER", show_worlds]]
+	for i in 4:
+		var sb := _sbtn(small[i][0], small[i][1], Color(0.03, 0.12, 0.18, 0.55), Color(0.37, 0.89, 1.0, 0.45), Color(0.7, 0.9, 1.0), 252 * K, 44 * K, int(14 * K), Color(0, 0, 0, 0), 10)
+		sb.position = Vector2(cx - 258 * K + (i % 2) * 264 * K, 398 * K + (i / 2) * 54 * K)
+		root.add_child(sb)
+	# Spielstände
+	var px := vs.x * 0.465
+	var pw := vs.x * 0.51
+	var p := Panel.new()
+	p.add_theme_stylebox_override("panel", _style(Color(0.04, 0.1, 0.18, 0.55), Color(0.37, 0.89, 1.0, 0.3), 14))
+	p.position = Vector2(px, 205 * K)
+	p.size = Vector2(pw, 184 * K)
+	root.add_child(p)
+	var sl := lab("S P I E L S T A N D", int(13 * K), Color(0.7, 0.85, 0.95, 0.8))
+	sl.position = Vector2(px, 212 * K)
+	sl.size = Vector2(pw, 22 * K)
+	root.add_child(sl)
+	var cur: int = M.cur_slot()
+	var bw := (pw - 48 * K) / 3.0
+	for i in 3:
+		var d: Dictionary = M.get_slot(i)
+		var used := d.has("name") or d.has("hs") or d.has("world")
+		var top := ("▶ " + str(d.get("name", "PILOT %d" % (i + 1)))) if used else "+ NEU"
+		var bot := ("WELT %d · ◆ %d" % [int(d.get("world", 0)) + 1, int(d.get("cr", 0))]) if used else "PLATZ %d" % (i + 1)
+		var idx := i
+		var on := i == cur
+		var b := _sbtn(top + "\n" + bot, func():
+			M.set_slot(idx)
+			show_main(), Color(0.28, 0.24, 0.1, 0.55) if on else Color(0.05, 0.1, 0.2, 0.6), Color(1.0, 0.85, 0.4, 0.9) if on else Color(0.37, 0.89, 1.0, 0.3), Color(1.0, 0.95, 0.85), bw, 72 * K, int(15 * K), Color(0, 0, 0, 0), 12)
+		b.position = Vector2(px + 16 * K + i * (bw + 8 * K), 243 * K)
+		root.add_child(b)
+	var le := LineEdit.new()
+	le.text = str(s.get("name", "PILOT %d" % (cur + 1)))
+	le.max_length = 10
+	le.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	le.add_theme_font_size_override("font_size", int(17 * K))
+	le.add_theme_stylebox_override("normal", _style(Color(0.02, 0.06, 0.12, 0.7), Color(1.0, 0.85, 0.4, 0.6), 10))
+	le.add_theme_stylebox_override("focus", _style(Color(0.02, 0.06, 0.12, 0.8), Color(1.0, 0.9, 0.5, 0.9), 10))
+	le.position = Vector2(px + pw * 0.16, 328 * K)
+	le.size = Vector2(pw * 0.43, 44 * K)
+	le.text_changed.connect(func(tx: String): M.put_save("name", tx.to_upper()))
+	root.add_child(le)
+	var pen := lab("✎", int(20 * K), Color(1.0, 0.85, 0.4))
+	pen.position = Vector2(px + pw * 0.6, 334 * K)
+	pen.size = Vector2(30 * K, 30 * K)
+	root.add_child(pen)
+	var dif := int(s.get("diff", 1))
+	var db := _sbtn("⚔  " + DIFFS[dif], func():
+		M.put_save("diff", (dif + 1) % 3)
+		show_main(), Color(0.03, 0.12, 0.18, 0.55), Color(0.37, 0.89, 1.0, 0.45), Color(0.7, 0.9, 1.0), pw * 0.23, 48 * K, int(15 * K), Color(0, 0, 0, 0), 10)
+	db.position = Vector2(px + pw * 0.67, 326 * K)
+	root.add_child(db)
 
 # ---------- Hangar ----------
 func show_hangar() -> void:
@@ -164,7 +240,20 @@ func show_hangar() -> void:
 
 # ---------- Weltauswahl ----------
 func show_worlds() -> void:
-	var v := _frame("WELT WÄHLEN", 1000, 660)
+	var v := _frame("🛠 ENTWICKLER-MODUS", 1000, 660)
+	v.add_child(lab("WELT WÄHLEN · TESTLÄUFE ZÄHLEN NICHT FÜR HIGHSCORE/SPEICHERSTAND", 15, Color(0.62, 0.78, 0.88)))
+	var tg := HBoxContainer.new()
+	tg.alignment = BoxContainer.ALIGNMENT_CENTER
+	tg.add_theme_constant_override("separation", 12)
+	v.add_child(tg)
+	var endless: bool = M.get_meta_val("dev_endless", false)
+	var god: bool = M.get_meta_val("dev_god", false)
+	tg.add_child(btn("♾ ENDLOS: " + ("AN" if endless else "AUS"), func():
+		M.put_meta_val("dev_endless", not endless)
+		show_worlds(), 300, 50, 18))
+	tg.add_child(btn("🛡 UNVERWUNDBAR: " + ("AN" if god else "AUS"), func():
+		M.put_meta_val("dev_god", not god)
+		show_worlds(), 340, 50, 18))
 	var g := GridContainer.new()
 	g.columns = 3
 	g.add_theme_constant_override("h_separation", 12)
@@ -177,7 +266,7 @@ func show_worlds() -> void:
 
 # ---------- Einstellungen ----------
 func show_settings() -> void:
-	var v := _frame("EINSTELLUNGEN", 640, 520)
+	var v := _frame("OPTIONEN", 640, 640)
 	var s: Dictionary = M.get_save()
 	var mus: bool = s.get("music", true)
 	var snd: bool = s.get("sound", true)
@@ -193,6 +282,15 @@ func show_settings() -> void:
 	c.add_child(btn("EFFEKTE: " + ("AN" if snd else "AUS"), func():
 		M.put_save("sound", not snd)
 		M.audio.sfx_on = not snd
+		show_settings()))
+	var gm := str(M.get_meta_val("gfx", "AUTO"))
+	c.add_child(btn("GRAFIK: " + gm, func():
+		var order := ["AUTO", "HOCH", "MITTEL", "NIEDRIG"]
+		M.put_meta_val("gfx", order[(order.find(gm) + 1) % 4])
+		show_settings()))
+	var aa: bool = s.get("auto", false)
+	c.add_child(btn("🎯 AUTO-ZIELEN: " + ("AN" if aa else "AUS"), func():
+		M.put_save("auto", not aa)
 		show_settings()))
 	c.add_child(btn("SCHWIERIGKEIT: " + DIFFS[dif], func():
 		M.put_save("diff", (dif + 1) % 3)
@@ -224,12 +322,11 @@ ENERGIEWÜRFEL: Alle einer Reihe einsammeln gibt Kristalle für den Hangar.""", 
 
 # ---------- Bestenliste ----------
 func show_scores() -> void:
-	var v := _frame("BESTENLISTE", 560, 600)
-	var sv: Dictionary = M.get_save()
-	var hs: Array = sv.get("hst", [])
+	var v := _frame("🏆 HIGHSCORES", 640, 600)
+	var hs: Array = M.get_meta_val("hst", [])
 	var txt := ""
 	for i in mini(10, hs.size()):
-		txt += "%2d.   %8d   Welle %d\n" % [i + 1, int(hs[i][0]), int(hs[i][1])]
+		txt += "%2d.   %-10s %8d   Welle %d\n" % [i + 1, str(hs[i][2]) if hs[i].size() > 2 else "-", int(hs[i][0]), int(hs[i][1])]
 	if txt == "":
 		txt = "Noch keine Einträge – los geht's!"
 	v.add_child(lab(txt, 24))

@@ -319,10 +319,21 @@ func make_wedge() -> Node3D:
 ## Wrack als Kulisse seitlich der Flugbahn
 func spawn_derelict(sv: float) -> void:
 	var r := rng.randf()
-	var g: Node3D = make_wedge() if r < 0.4 else make_capital("cruiser" if r < 0.7 else "destroyer")
-	var L: float = g.get_meta("L")
+	var kind := "wedge" if r < 0.4 else ("cruiser" if r < 0.62 else ("destroyer" if r < 0.82 else "carrier"))
+	var g: Node3D
+	var L := 120.0
+	if M.assets.has_model("wreck_" + kind):
+		# Original-Wrack aus der HTML-Version
+		g = M.assets.model("wreck_" + kind)
+		var ab := _aabb(g)
+		L = maxf(ab.size.z, ab.size.x)
+	else:
+		g = make_wedge() if r < 0.4 else make_capital("cruiser" if r < 0.7 else "destroyer")
+		L = g.get_meta("L")
+	if kind == "carrier":
+		r = 0.0
 	var side := -1.0 if rng.randf() < 0.5 else 1.0
-	var dist := rand(100, 140) if r < 0.4 else rand(70, 110)
+	var dist := rand(120, 165) if kind == "carrier" else (rand(100, 140) if kind == "wedge" else rand(70, 110))
 	M.add_child(g)
 	var tr: Transform3D = M.frame(sv + L * 0.3)
 	var rot := Vector3(rand(-0.15, 0.15), rand(-0.3, 0.3) + (PI if rng.randf() < 0.3 else 0.0), rand(-0.45, 0.45))
@@ -449,3 +460,22 @@ func spawn_hangar(s0: float, ln: float) -> Array:
 			_stat(ol, x, 0, H - 2, nodes)
 		x += rand(14, 22)
 	return nodes
+
+
+func _aabb(n: Node) -> AABB:
+	var out := AABB()
+	var first := true
+	var stack: Array = [[n, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var it: Array = stack.pop_back()
+		var nd: Node = it[0]
+		var tr: Transform3D = it[1]
+		if nd is Node3D and nd != n:
+			tr = tr * (nd as Node3D).transform
+		if nd is MeshInstance3D and (nd as MeshInstance3D).mesh != null:
+			var bb: AABB = tr * (nd as MeshInstance3D).mesh.get_aabb()
+			out = bb if first else out.merge(bb)
+			first = false
+		for c in nd.get_children():
+			stack.append([c, tr])
+	return out
