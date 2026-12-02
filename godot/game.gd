@@ -240,6 +240,12 @@ func _make_assets() -> void:
 	ring_tex = rt
 
 ## Torus in der xy-Ebene (wie three.js), auch als Teilbogen
+	# Original-Materialien der HTML-Version übernehmen
+	for k in ["eHull", "eDark", "eRed", "iHull", "iOr", "fGreen", "hHull", "hGlow", "flameO", "flameG", "missile", "bossDark", "bossLit", "eb", "ebFlak", "ebOrb", "ebSnip", "ebWall", "glass", "pb", "pbPow"]:
+		if M.assets.info.has("M." + k):
+			mats[k] = M.assets.mat("M." + k)
+
+
 func torus_mesh(R: float, tube: float, arc: float, segs := 40, sides := 10) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -278,8 +284,9 @@ func glow_mat(col: Color, op := 0.8, ring := false) -> StandardMaterial3D:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m.albedo_texture = ring_tex if ring else glow_tex
-	m.albedo_color = Color(col.r * 1.6, col.g * 1.6, col.b * 1.6, op)
+	var ot: Texture2D = M.assets.tex("ringTex" if ring else "glowTex")
+	m.albedo_texture = ot if ot != null else (ring_tex if ring else glow_tex)
+	m.albedo_color = Color(col.r * 1.4, col.g * 1.4, col.b * 1.4, minf(1.0, op * 0.95))
 	m.no_depth_test = false
 	m.set("disable_fog", true)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -918,8 +925,17 @@ func spawn_ebullet(x: float, y: float, z: float, v: Vector3, kind := "") -> Dict
 			gcol = Color(1.0, 0.12, 0.2)
 			dmg = 16.0
 	var n := Node3D.new()
+	# wie spawnEBullet: heller Kern, Leuchthof, bei normalen Schüssen roter Ring
 	n.add_child(mk("ebullet", mat, sc, sc, sc))
-	n.add_child(glow(gcol, 2.5 * sc, 0.8))
+	n.add_child(glow(gcol, 2.5 * 1.1 * sc, 0.8))
+	if kind == "":
+		var rg := MeshInstance3D.new()
+		rg.mesh = shapes.quad
+		rg.material_override = glow_mat(Color(1.0, 0.125, 0.25), 1.0, true)
+		rg.scale = Vector3.ONE * 2.2 * sc
+		n.add_child(rg)
+	if dmg >= 20.0:
+		n.scale = Vector3.ONE * 1.35
 	M.add_child(n)
 	var b := {"node": n, "p": Vector3(x, y, z), "prev": Vector3(x, y, z), "v": v, "dmg": dmg}
 	ebullets.append(b)

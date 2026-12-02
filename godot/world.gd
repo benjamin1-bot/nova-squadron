@@ -65,10 +65,20 @@ func setup(main) -> void:
 	if ResourceLoader.exists(path):
 		lib_scene = (load(path) as PackedScene).instantiate()
 		M.assets._fix(lib_scene, true)
+		_index_lib(lib_scene)
 	_make_mats()
 	next_ground = M.s - 40.0
 	next_decor = M.s + 15.0
 	next_pillar = M.s + 250.0
+
+var lib_nodes := {}
+func _index_lib(n: Node) -> void:
+	var nm := String(n.name)
+	if nm.begins_with("P_"):
+		lib_nodes[int(nm.substr(2))] = n
+		return
+	for c in n.get_children():
+		_index_lib(c)
 
 func col(h) -> Color:
 	return Color.hex((int(h) << 8) | 0xff)
@@ -264,7 +274,7 @@ func _from_lib(kind: String, s: float) -> void:
 		return
 	var i: int = lst[rng.randi() % lst.size()]
 	var r: Dictionary = recs[i]
-	var src := lib_scene.get_node_or_null("P_%d" % i)
+	var src: Node3D = lib_nodes.get(i)
 	if src == null:
 		return
 	var n: Node3D = src.duplicate()
@@ -294,6 +304,7 @@ func in_tunnel(sv: float) -> bool:
 	return not M._in_tunnel(sv).is_empty()
 
 func update(_dt: float) -> void:
+	update_sky(_dt)
 	var ahead: float = M.s + 470.0
 	if sf != null:
 		while next_ground < ahead + 60.0:
@@ -603,3 +614,203 @@ func spawn_pillar(s: float, force_arch = null) -> void:
 		var top := rng.randf_range(-BY * 0.1, BY * 0.7)
 		var hy := (top - gy) / 2.0
 		add_obst_look(s, x, gy + hy, 3.2, hy, 3.2, look)
+
+# ---------------- Himmel, Tageszeit (MOOD) und Wetter wie applyWorld ----------------
+var mood := "tag"
+var weather := ""
+var mood_tint := Color.BLACK
+var mood_k := 0.0
+var mood_dark := 1.0
+var sky_root: Node3D
+var weather_p: GPUParticles3D
+
+func MC(h) -> Color:
+	var c := col(h)
+	if mood_k > 0.0:
+		c = c.lerp(mood_tint, mood_k)
+	return Color(c.r * mood_dark, c.g * mood_dark, c.b * mood_dark)
+
+func _pick(a: Array):
+	return a[rng.randi() % a.size()]
+
+func apply_env() -> void:
+	var pano := str(HW.get("pano", ""))
+	var gm := str(HW.get("gmat", ""))
+	mood = _pick(["tag", "tag", "abend", "nacht"]) if sf != null and pano != "city" else "tag"
+	if M.autotest:
+		mood = "tag"
+	mood_tint = Color.hex(0xff7a40ff) if mood == "abend" else Color.hex(0x1a2a60ff)
+	mood_k = 0.35 if mood == "abend" else (0.55 if mood == "nacht" else 0.0)
+	mood_dark = 0.45 if mood == "nacht" else (0.85 if mood == "abend" else 1.0)
+	weather = ""
+	if sf != null:
+		var opts: Array = [null]
+		if gm == "lava":
+			opts = ["asche", "asche", null]
+		elif gm == "ice":
+			opts = ["schnee", null]
+		elif pano == "city" or pano == "stack":
+			opts = ["regen", "regen", null]
+		elif pano == "dune":
+			opts = [null]
+		else:
+			opts = ["regen", null, null]
+		var wv = _pick(opts)
+		weather = "" if wv == null else str(wv)
+	var env: Environment = M.env
+	env.fog_light_color = MC(HW.fog)
+	var sky: Array = HW.sky
+	var sm := env.sky.sky_material as ShaderMaterial
+	if sm != null:
+		if sf != null:
+			sm.set_shader_parameter("zenith", MC(sky[0]))
+			sm.set_shader_parameter("horizon", MC(sky[1]).lerp(MC(HW.fog), 0.5))
+		else:
+			var nb := col(HW.neb)
+			var rm := col(HW.rim)
+			sm.set_shader_parameter("neb1", Color(nb.r * 0.55, nb.g * 0.55, nb.b * 0.55))
+			sm.set_shader_parameter("neb2", Color(rm.r * 0.5, rm.g * 0.5, rm.b * 0.5))
+			sm.set_shader_parameter("base", col(sky[2]))
+	var sun: DirectionalLight3D = M.sun
+	sun.light_color = Color.hex(0xffa060ff) if mood == "abend" else (Color.hex(0x8aa0ffff) if mood == "nacht" else col(HW.sun))
+	sun.light_energy = (0.7 if mood == "nacht" else (1.1 if mood == "abend" else 1.3)) * 1.25
+	M.sun_energy = sun.light_energy
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = MC(HW.hemi)
+	env.ambient_light_energy = float(HW.get("hemiI", 0.55)) * 1.1
+	M.amb_base = env.ambient_light_energy
+	env.tonemap_exposure = float(HW.get("exp", 1.12)) * (1.15 if mood == "nacht" else 1.0)
+	env.glow_intensity = minf(0.85, float(HW.get("bloom", 0.45)) * 1.4 + 0.1) * 1.4
+	_build_sky()
+	_build_weather()
+	if mood != "tag" or weather != "":
+		var txt := ""
+		if sf != null and mood != "tag":
+			txt = "ABENDDÄMMERUNG" if mood == "abend" else "NACHT"
+		if weather != "":
+			txt += (" · " if txt != "" else "") + weather.to_upper()
+		if txt != "":
+			get_tree().create_timer(1.8).timeout.connect(func(): M.show_msg(txt, 2.0))
+
+func _unshaded(c: Color, op := 1.0, add := false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(c.r, c.g, c.b, op)
+	m.disable_fog = true
+	if op < 1.0 or add:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if add:
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+func _build_sky() -> void:
+	sky_root = Node3D.new()
+	M.add_child(sky_root)
+	var pl = HW.get("planet")
+	if pl != null:
+		var pt: Texture2D = load("res://assets/tex/planet%d.jpg" % hidx) if ResourceLoader.exists("res://assets/tex/planet%d.jpg" % hidx) else null
+		var sp := SphereMesh.new()
+		sp.radius = 260.0
+		sp.height = 520.0
+		sp.radial_segments = 48
+		sp.rings = 24
+		var pm := StandardMaterial3D.new()
+		pm.albedo_texture = pt
+		pm.albedo_color = Color.hex(0x9a9a9aff)
+		pm.disable_fog = true
+		pm.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+		var pmi := _mesh_node(sp, pm)
+		pmi.position = Vector3(-480, -170, -1500)
+		pmi.rotation.z = 0.35
+		pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sky_root.add_child(pmi)
+		var a0: Array = pl[0]
+		var atm: Node3D = M.assets.glow(Color(a0[0] / 400.0, a0[1] / 400.0, a0[2] / 400.0), 760.0, 0.4)
+		atm.position = Vector3(-480, -170, -1530)
+		sky_root.add_child(atm)
+		if HW.get("ring", false):
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for i in 96:
+				var a := i * TAU / 96.0
+				var b := (i + 1) * TAU / 96.0
+				var p1 := Vector3(cos(a) * 330, sin(a) * 330, 0)
+				var p2 := Vector3(cos(a) * 470, sin(a) * 470, 0)
+				var p3 := Vector3(cos(b) * 330, sin(b) * 330, 0)
+				var p4 := Vector3(cos(b) * 470, sin(b) * 470, 0)
+				for v in [p1, p2, p3, p3, p2, p4]:
+					st.add_vertex(v)
+			var rmi := _mesh_node(st.commit(), _unshaded(Color.hex(0xc8b4d8ff), 0.22))
+			rmi.position = pmi.position
+			rmi.rotation = Vector3(1.25, 0.2, 0.35)
+			sky_root.add_child(rmi)
+	if not HW.get("bigSun", false):
+		var sg: Node3D = M.assets.glow(col(HW.sun), 500.0, 0.3 if (sf != null and mood == "abend") else 0.8)
+		sg.position = Vector3(-900, 1100, 1000)
+		sky_root.add_child(sg)
+
+func _build_weather() -> void:
+	if weather == "":
+		return
+	weather_p = GPUParticles3D.new()
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(60, 2, 60)
+	var q := QuadMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y if weather == "regen" else BaseMaterial3D.BILLBOARD_ENABLED
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = M.assets.tex("glowTex")
+	weather_p.amount = 900
+	weather_p.lifetime = 2.2
+	match weather:
+		"regen":
+			q.size = Vector2(0.06, 2.4)
+			pm.direction = Vector3(0.1, -1, 0.3)
+			pm.spread = 3.0
+			pm.initial_velocity_min = 70.0
+			pm.initial_velocity_max = 90.0
+			pm.gravity = Vector3.ZERO
+			pm.color = Color(0.75, 0.85, 1.0, 0.45)
+			mat.albedo_texture = null
+		"schnee":
+			q.size = Vector2(0.35, 0.35)
+			pm.direction = Vector3(0.3, -1, 0)
+			pm.spread = 25.0
+			pm.initial_velocity_min = 5.0
+			pm.initial_velocity_max = 9.0
+			pm.gravity = Vector3.ZERO
+			pm.turbulence_enabled = true
+			pm.color = Color(1, 1, 1, 0.9)
+			weather_p.lifetime = 6.0
+		"asche":
+			q.size = Vector2(0.3, 0.3)
+			pm.direction = Vector3(0.2, -1, 0)
+			pm.spread = 40.0
+			pm.initial_velocity_min = 3.0
+			pm.initial_velocity_max = 7.0
+			pm.gravity = Vector3.ZERO
+			pm.turbulence_enabled = true
+			var gr := Gradient.new()
+			gr.set_color(0, Color(1.0, 0.5, 0.15, 0.9))
+			gr.set_color(1, Color(0.35, 0.3, 0.3, 0.7))
+			var gt := GradientTexture1D.new()
+			gt.gradient = gr
+			pm.color_ramp = gt
+			weather_p.lifetime = 6.0
+	q.material = mat
+	weather_p.draw_pass_1 = q
+	weather_p.process_material = pm
+	weather_p.visibility_aabb = AABB(Vector3(-80, -80, -80), Vector3(160, 160, 160))
+	weather_p.local_coords = false
+	M.add_child(weather_p)
+
+func update_sky(dt: float) -> void:
+	if sky_root != null and M.cam != null:
+		sky_root.global_position = M.cam.global_position
+	if weather_p != null:
+		var tr: Transform3D = M.frame(M.s + 30.0)
+		weather_p.global_position = tr.origin + tr.basis.y * (18.0 if weather == "regen" else 25.0)

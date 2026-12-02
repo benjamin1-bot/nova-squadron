@@ -273,6 +273,7 @@ func _ready() -> void:
 	world = load("res://world.gd").new()
 	add_child(world)
 	world.setup(self)
+	world.apply_env()
 	_make_ship()
 	_make_hud()
 	var sv := get_save()
@@ -766,11 +767,14 @@ func build_ship_model(accent: Color) -> Node3D:
 var ship_flames: Array = []
 var ship_shield: MeshInstance3D
 var ship_glows: Array = []
+var eng_glows: Array = []
 func _find_ship_parts(n: Node) -> void:
 	for c in n.get_children():
 		_find_ship_parts(c)
 	if String(n.name).begins_with("GLOW_") and (String(n.name).begins_with("GLOW_ff3040") or String(n.name).begins_with("GLOW_40ff70")):
 		ship_glows.append(n)
+	if String(n.name).begins_with("GLOW_ff3a2a"):
+		eng_glows.append(n)
 	if n is MeshInstance3D:
 		var mi := n as MeshInstance3D
 		for i in mi.mesh.get_surface_count():
@@ -972,6 +976,9 @@ func _ship_fx(dt: float) -> void:
 			var sm := ship_shield.get_surface_override_material(0) as StandardMaterial3D
 			if sm != null:
 				sm.albedo_color.a = op
+	for g in eng_glows:
+		for c in (g as Node).get_children():
+			(c as Node3D).scale = Vector3.ONE * ((2.4 if boost else 1.7) + randf() * 0.4)
 	var blink := fmod(_fx_t, 1.2) < 0.12
 	for g in ship_glows:
 		(g as Node3D).visible = blink
