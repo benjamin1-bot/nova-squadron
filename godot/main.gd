@@ -256,6 +256,146 @@ var ebullet_mesh: SphereMesh
 
 # --- Eingabe ---
 var touch_id := -1
+var ready_done := false
+
+# ---------- Ladebildschirm: deckt den Aufbau und das erste Ruckeln (Shader übersetzen) ab ----------
+var loader: CanvasLayer
+var loader_bar: ColorRect
+func _show_loader() -> void:
+	loader = CanvasLayer.new()
+	loader.layer = 20
+	loader.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(loader)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	loader.add_child(root)
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.01, 0.025, 0.06)
+	root.add_child(bg)
+	var vs := get_viewport().get_visible_rect().size
+	var K := vs.y / 585.0
+	# Hintergrund: Verlauf in den Himmelsfarben der Welt, darüber ein leuchtendes Band in der Weltfarbe
+	var gt := GradientTexture2D.new()
+	var gr := Gradient.new()
+	gr.set_color(0, Color(0.01, 0.02, 0.05))
+	gr.set_color(1, W.fog.darkened(0.55))
+	gr.add_point(0.55, W.fog.darkened(0.75))
+	gt.gradient = gr
+	gt.fill_from = Vector2(0.5, 0)
+	gt.fill_to = Vector2(0.5, 1)
+	var bgt := TextureRect.new()
+	bgt.texture = gt
+	bgt.stretch_mode = TextureRect.STRETCH_SCALE
+	bgt.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bgt)
+	var bt := GradientTexture2D.new()
+	var bg2 := Gradient.new()
+	bg2.set_color(0, Color(W.glow.r, W.glow.g, W.glow.b, 0.0))
+	bg2.set_color(1, Color(W.glow.r, W.glow.g, W.glow.b, 0.0))
+	bg2.add_point(0.5, Color(W.glow.r, W.glow.g, W.glow.b, 0.22))
+	bt.gradient = bg2
+	bt.fill_from = Vector2(0.5, 0)
+	bt.fill_to = Vector2(0.5, 1)
+	var band := TextureRect.new()
+	band.texture = bt
+	band.stretch_mode = TextureRect.STRETCH_SCALE
+	band.position = Vector2(0, vs.y * 0.25)
+	band.size = Vector2(vs.x, vs.y * 0.5)
+	root.add_child(band)
+	# Sterne
+	for i in 90:
+		var st := ColorRect.new()
+		var sz := randf_range(1.0, 2.6)
+		st.size = Vector2(sz, sz)
+		st.position = Vector2(randf() * vs.x, randf() * vs.y)
+		st.color = Color(1, 1, 1, randf_range(0.2, 0.8))
+		root.add_child(st)
+	var mk := func(txt: String, fs: float, col: Color, y: float) -> Label:
+		var l := Label.new()
+		l.text = txt
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", int(fs * K))
+		l.add_theme_color_override("font_color", col)
+		l.add_theme_color_override("font_outline_color", Color(0.05, 0.2, 0.4, 0.8))
+		l.add_theme_constant_override("outline_size", int(6 * K))
+		l.position = Vector2(0, y * K)
+		l.size = Vector2(vs.x, fs * K * 1.6)
+		root.add_child(l)
+		return l
+	mk.call("P R I S M W I N G", 20, Color(0.5, 0.85, 1.0, 0.8), 120)
+	mk.call(str(W.name), 38, Color.WHITE, 220)
+	mk.call("ANFLUG AUF DEN SEKTOR …" if not menu_mode_guess() else "STARTE …", 15, Color(0.75, 0.88, 1.0, 0.75), 290)
+	var tips := ["TIPP: Doppeltipp links löst die Rolle aus – kurz unverwundbar.", "TIPP: Mit dem grünen Zielfeld rechts zielst du unabhängig vom Flug.", "TIPP: Alle Energiewürfel einer Reihe geben Kristalle für den Hangar.", "TIPP: Bei Bossen zuerst die markierten Waffen zerstören, dann den Kern.", "TIPP: Overdrive lädt sich durch Abschüsse auf."]
+	mk.call(tips[randi() % tips.size()], 13, Color(1.0, 0.85, 0.45, 0.85), 470)
+	var frame := ColorRect.new()
+	frame.color = Color(0.37, 0.89, 1.0, 0.25)
+	frame.position = Vector2(vs.x * 0.3, 360 * K)
+	frame.size = Vector2(vs.x * 0.4, 6 * K)
+	root.add_child(frame)
+	loader_bar = ColorRect.new()
+	loader_bar.color = Color(0.5, 0.92, 1.0)
+	loader_bar.position = frame.position
+	loader_bar.size = Vector2(0, 6 * K)
+	root.add_child(loader_bar)
+	loader.set_meta("w", vs.x * 0.4)
+	if has_meta("loadershot"):
+		_loader_progress(0.55)
+		await get_tree().create_timer(1.0).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("/tmp/loader.png")
+		get_tree().quit()
+
+func menu_mode_guess() -> bool:
+	return not autotest and not playing and carry.is_empty()
+
+func _loader_progress(k: float) -> void:
+	if loader_bar != null:
+		loader_bar.size.x = float(loader.get_meta("w")) * clampf(k, 0.0, 1.0)
+
+## Vorwärmen: alle Modelle, Effekte und Materialien einmal zeigen, damit die Shader vor dem Start übersetzt sind
+func _warmup() -> void:
+	var holder := Node3D.new()
+	add_child(holder)
+	var tr := frame(s + 30.0)
+	holder.global_transform = tr
+	var names := ["fighter_red", "fighter_green", "interceptor", "heavy", "bomber", "sniper", "drone", "mine", "hmis", "brander", "shieldship", "spinner", "ally", "pu_R", "pu_P", "pu_X", "pu_Z", "pu_S", "pu_M", "pu_N"]
+	var i := 0
+	for n in names:
+		if assets.has_model(n):
+			var m: Node3D = assets.model(n)
+			m.position = Vector3((i % 7 - 3) * 4.0, (i / 7 - 1) * 4.0, 0)
+			holder.add_child(m)
+			i += 1
+	if game != null:
+		game.boom(tr.origin + tr.basis.y * 2.0, 1.4)
+		game.spawn_ebullet(0, 0, -30, Vector3.ZERO)
+	for k in 8:
+		_loader_progress(0.75 + k * 0.03)
+		await get_tree().process_frame
+	holder.queue_free()
+
+func _hide_loader() -> void:
+	_loader_progress(1.0)
+	var tw := create_tween()
+	for c in loader.get_children():
+		tw.parallel().tween_property(c, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(loader.queue_free)
+var touch_last := Vector2.ZERO
+var t_raw := Vector2.ZERO
+var ship_target := Vector2.ZERO
+var tilt_x := 0.0
+var tilt_y := 0.0
+func _clamp_target() -> void:
+	t_raw.x = clampf(t_raw.x, -BX, BX)
+	t_raw.y = clampf(t_raw.y, -BY, BY)
+	var q := pow(t_raw.x / BX, 4) + pow(t_raw.y / BY, 4)
+	if q > 1.0:
+		t_raw /= pow(q, 0.25)
+## Schiff seitlich versetzen (Rolle, Wind, Abprallen) – verschiebt Zielpunkt und Schiff gemeinsam
+func push_ship(dx: float, dy: float) -> void:
+	t_raw += Vector2(dx, dy)
+	ship_target += Vector2(dx, dy)
 var last_tap_ms := -1000
 var last_tap_pos := Vector2.ZERO
 ## Grafikstufe: AUTO passt sich an die Bildrate an, sonst fest HOCH / MITTEL / NIEDRIG
@@ -272,6 +412,7 @@ func apply_gfx() -> void:
 
 func _set_gfx(l: int) -> void:
 	gfx_level = l
+	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][l]
 	if sun != null:
 		sun.shadow_enabled = l >= 2
 	if env != null:
@@ -328,6 +469,8 @@ func _ready() -> void:
 		elif a.begins_with("--boss="):
 			set_meta("force_boss", int(a.substr(7)))
 			start_wave = 4
+		elif a == "--loadershot":
+			set_meta("loadershot", true)
 		elif a == "--quick":
 			set_meta("quick", true)
 		elif a == "--menushot":
@@ -346,20 +489,29 @@ func _ready() -> void:
 	if autotest:
 		DirAccess.make_dir_recursive_absolute(at_dir)
 		log_at("Autotest gestartet. Renderer: " + str(ProjectSettings.get_setting("rendering/renderer/rendering_method")))
+	_show_loader()
+	await get_tree().process_frame
+	await get_tree().process_frame
 	_extend_rail(800.0)
 	_make_materials()
 	assets = load("res://assets.gd").new()
 	add_child(assets)
 	assets.setup(self)
 	_make_environment()
+	_loader_progress(0.15)
+	await get_tree().process_frame
 	world = load("res://world.gd").new()
 	add_child(world)
 	world.setup(self)
+	_loader_progress(0.3)
+	await get_tree().process_frame
 	var _t0 := Time.get_ticks_msec()
 	world.apply_env()
 	if autotest:
 		log_at("Weltaufbau (Himmel, Panorama): %d ms" % (Time.get_ticks_msec() - _t0))
 	apply_gfx()
+	_loader_progress(0.5)
+	await get_tree().process_frame
 	_make_ship()
 	_make_hud()
 	var sv := get_save()
@@ -392,6 +544,17 @@ func _ready() -> void:
 		next_tunnel_s = 6000.0 if has_meta("quick") else 260.0
 	if autotest:
 		log_at("Welt: " + W.name)
+	ready_done = true
+	if autotest:
+		loader.queue_free()
+		return
+	_loader_progress(0.6)
+	# erste Strecke aufbauen und einmal zeigen, solange der Ladebildschirm noch davor liegt
+	for k in 6:
+		_loader_progress(0.6 + k * 0.025)
+		await get_tree().process_frame
+	await _warmup()
+	_hide_loader()
 
 # ======================= Bahn =======================
 func _extend_rail(to_s: float) -> void:
@@ -683,9 +846,19 @@ func _make_environment() -> void:
 	env.tonemap_exposure = 1.0
 	env.tonemap_white = 6.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.7
-	env.glow_bloom = 0.08
-	env.glow_hdr_threshold = 1.0
+	# kräftiges Leuchten: helle Effekte (Schüsse, Explosionen, Triebwerke, Neon) strahlen weit aus
+	env.glow_intensity = 1.0
+	env.glow_strength = 1.15
+	env.glow_bloom = 0.12
+	env.glow_hdr_threshold = 0.85
+	env.glow_hdr_scale = 2.4
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.set_glow_level(0, 0.0)
+	env.set_glow_level(1, 1.0)
+	env.set_glow_level(2, 1.0)
+	env.set_glow_level(3, 0.8)
+	env.set_glow_level(4, 0.6)
+	env.set_glow_level(5, 0.4)
 	env.fog_enabled = true
 	env.fog_light_color = W.fog
 	env.fog_density = W.fogd
@@ -693,8 +866,8 @@ func _make_environment() -> void:
 	if W.planet:
 		env.fog_aerial_perspective = 0.6
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.12
-	env.adjustment_contrast = 1.05
+	env.adjustment_saturation = 1.15
+	env.adjustment_contrast = 1.08
 	amb_base = env.ambient_light_energy
 	fog_base = env.fog_density
 	self.env = env
@@ -947,6 +1120,8 @@ func show_msg(t: String, dur := 2.5) -> void:
 
 # ======================= Eingabe =======================
 func _input(ev: InputEvent) -> void:
+	if not ready_done:
+		return
 	if ev is InputEventScreenTouch:
 		var vw := get_viewport().get_visible_rect().size.x
 		if ev.pressed and ev.position.x < vw * 0.6:
@@ -959,6 +1134,7 @@ func _input(ev: InputEvent) -> void:
 			touch_id = ev.index
 			touch_start = ev.position
 			touch_now = ev.position
+			touch_last = ev.position
 		elif not ev.pressed and ev.index == touch_id:
 			touch_id = -1
 	elif ev is InputEventScreenDrag and ev.index == touch_id:
@@ -974,13 +1150,12 @@ func _input_vec() -> Vector2:
 	var jy := Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)
 	if absf(jx) > 0.22: v.x += jx
 	if absf(jy) > 0.22: v.y -= jy
-	if touch_id != -1:
-		var d := (touch_now - touch_start) / 90.0
-		v += Vector2(clampf(d.x, -1, 1), clampf(-d.y, -1, 1))
 	return v.limit_length(1.0)
 
 # ======================= Spiel-Schleife =======================
 func _process(delta: float) -> void:
+	if not ready_done:
+		return
 	var dt := minf(delta, 1.0 / 20.0)
 	if autotest:
 		dt = 1.0 / 10.0 if has_meta("quick") else 1.0 / 20.0
@@ -1026,10 +1201,34 @@ func _update_ship(dt: float) -> void:
 			tx *= 0.3
 			ty *= 0.3
 		v = Vector2(clampf((tx - ship_x) * 0.3, -1, 1), clampf((ty - ship_y) * 0.3, -1, 1))
-	ship_vx = lerpf(ship_vx, v.x * 26.0, minf(1.0, dt * 7.0))
-	ship_vy = lerpf(ship_vy, v.y * 20.0, minf(1.0, dt * 7.0))
-	ship_x = clampf(ship_x + ship_vx * dt, -BX, BX)
-	ship_y = clampf(ship_y + ship_vy * dt, -BY, BY)
+	# Steuerung wie in der HTML-Version: Finger/Stick verschiebt einen Zielpunkt, das Schiff folgt ihm direkt
+	if autotest or menu_mode:
+		t_raw = Vector2(ship_x, ship_y) + v * 6.0
+	else:
+		t_raw += Vector2(v.x * 34.0, v.y * 25.0) * dt
+		if touch_id != -1:
+			var vs := get_viewport().get_visible_rect().size
+			var d := touch_now - touch_last
+			touch_last = touch_now
+			t_raw.x += d.x * 2.0 * BX / (vs.x * 0.34)
+			t_raw.y -= d.y * 2.0 * BY / (vs.y * 0.45)
+	_clamp_target()
+	var ks := minf(1.0, dt * 12.0)
+	ship_target += (t_raw - ship_target) * ks
+	var rolling: bool = game.roll_t > 0.0
+	var km := minf(1.0, dt * (10.0 if rolling else 6.5))
+	var mv := (ship_target - Vector2(ship_x, ship_y)) * km
+	var lim := (60.0 if rolling else 42.0) * dt
+	if mv.length() > lim:
+		mv = mv.normalized() * lim
+	var px := ship_x
+	var py := ship_y
+	ship_x = clampf(ship_x + mv.x, -BX, BX)
+	ship_y = clampf(ship_y + mv.y, -BY, BY)
+	ship_vx += ((ship_x - px) / maxf(dt, 0.001) - ship_vx) * minf(1.0, dt * 10.0)
+	ship_vy += ((ship_y - py) / maxf(dt, 0.001) - ship_vy) * minf(1.0, dt * 10.0)
+	tilt_x += (clampf(ship_vx * 0.006, -0.22, 0.22) - tilt_x) * minf(1.0, dt * 6.0)
+	tilt_y += (clampf(ship_vy * 0.006, -0.22, 0.22) - tilt_y) * minf(1.0, dt * 6.0)
 	# Tunnelwand: im Tunnel innerhalb der Ellipse bleiben
 	var tn2 := _in_tunnel(s)
 	if not tn2.is_empty() and W.has("city"):
@@ -1040,12 +1239,12 @@ func _update_ship(dt: float) -> void:
 		var ey := (BY + 6.0) * 0.8
 		var q := pow(ship_x / ex, 2) + pow(ship_y / ey, 2)
 		if q > 1.0:
-			var k := 1.0 / sqrt(q)
-			ship_x *= k
-			ship_y *= k
+			var kq := 1.0 / sqrt(q)
+			ship_x *= kq
+			ship_y *= kq
 	place(ship, s, ship_x, ship_y)
-	ship.rotate_object_local(Vector3.FORWARD, -ship_vx * 0.022)
-	ship.rotate_object_local(Vector3.RIGHT, ship_vy * 0.012)
+	# Neigung wie HTML: Nase folgt der Bewegung, beim Seitwärtsflug kippt der Flügel in Flugrichtung nach unten
+	ship.basis = ship.basis * Basis.from_euler(Vector3(tilt_y, -tilt_x, clampf(-ship_vx * 0.03, -0.8, 0.8)))
 	invul = maxf(0.0, invul - dt)
 	shield_delay -= dt
 	if shield_delay <= 0.0:

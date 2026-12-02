@@ -295,7 +295,7 @@ func glow_mat(col: Color, op := 0.8, ring := false) -> StandardMaterial3D:
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	var ot: Texture2D = M.assets.tex("ringTex" if ring else "glowTex")
 	m.albedo_texture = ot if ot != null else (ring_tex if ring else glow_tex)
-	m.albedo_color = Color(col.r * 1.4, col.g * 1.4, col.b * 1.4, minf(1.0, op * 0.95))
+	m.albedo_color = Color(col.r * 2.4, col.g * 2.4, col.b * 2.4, minf(1.0, op * 0.95))
 	m.no_depth_test = false
 	m.set("disable_fog", true)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -1572,6 +1572,8 @@ func _burst(pos: Vector3, base: Vector3, n: int, size: float, cols: Array, sz: V
 	m.vertex_color_use_as_albedo = true
 	m.disable_fog = true
 	m.albedo_texture = M.assets.tex("glowTex")
+	if add:
+		m.albedo_color = Color(2.6, 2.6, 2.6)
 	q.material = m
 	p.mesh = q
 	p.amount = maxi(2, n)
@@ -1679,7 +1681,7 @@ func _update_fx(dt: float) -> void:
 				var ci := minf(3.999, k * 4.0)
 				var i0 := int(ci)
 				var c: Color = (FCR[i0] as Color).lerp(FCR[i0 + 1], ci - i0)
-				(n.material_override as StandardMaterial3D).albedo_color = Color(c.r * 1.6, c.g * 1.6, c.b * 1.6, minf(1.0, (1.0 - k) * 1.6))
+				(n.material_override as StandardMaterial3D).albedo_color = Color(c.r * 2.8, c.g * 2.8, c.b * 2.8, minf(1.0, (1.0 - k) * 1.6))
 			"flash":
 				n.global_position += f.v * dt
 				n.scale = Vector3.ONE * lerpf(f.s0, f.s1, k)
@@ -1893,7 +1895,7 @@ func do_roll() -> void:
 	M.audio.sfx("roll", -8.0)
 	var dir := 1.0 if M.ship_vx > 1.5 else (-1.0 if M.ship_vx < -1.5 else (-1.0 if M.ship_x > 0 else 1.0))
 	roll_dir = -dir
-	M.ship_x = clampf(M.ship_x + dir * 4, -BX, BX)
+	M.push_ship(dir * 4.0, 0.0)
 
 func fire_missiles() -> void:
 	if state != "play" or mis_cd > 0:
@@ -2020,7 +2022,7 @@ var _pb_mats := {}
 func _spawn_pbullet(from: Vector3, d: Vector3, col: Color, dmg: float, big: float) -> void:
 	var key := col.to_html()
 	if not _pb_mats.has(key):
-		_pb_mats[key] = bm(Color(col.r * 0.6 + 0.4, col.g * 0.6 + 0.4, col.b * 0.6 + 0.4), 4.5)
+		_pb_mats[key] = bm(Color(col.r * 0.6 + 0.4, col.g * 0.6 + 0.4, col.b * 0.6 + 0.4) * 2.2, 6.0)
 	var n := Node3D.new()
 	var core := mk("pbullet", _pb_mats[key], big * 1.3, big * 1.3, 1.0)
 	n.add_child(core)

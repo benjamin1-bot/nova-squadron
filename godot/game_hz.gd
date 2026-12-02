@@ -1075,7 +1075,7 @@ func _update_spouts(dt: float) -> void:
 		if w.g.visible and not w.hit and state == "play" and absf(z) < 3 and absf(M.ship_x - w.x) < 3.6:
 			w.hit = true
 			damage_player(20, true)
-			M.ship_vx += signf(M.ship_x - w.x if M.ship_x != w.x else 1.0) * 14
+			M.push_ship(signf(M.ship_x - w.x if M.ship_x != w.x else 1.0) * 3.0, 0.0)
 		if z > 40:
 			w.g.queue_free()
 			spouts.remove_at(i)
@@ -1226,7 +1226,7 @@ func update(dt: float) -> void:
 	if g_t > 0:
 		g_t -= dt
 		if state == "play":
-			M.ship_x = clampf(M.ship_x + g_pull * dt, -BX, BX)
+			M.push_ship(g_pull * dt, 0.0)
 	# feste Hindernisse (Felsen, Säulen)
 	if state == "play" and invul <= 0:
 		for o in obst:
@@ -1235,9 +1235,9 @@ func update(dt: float) -> void:
 				M.audio.sfx("clang", -4.0)
 				invul = 0.8
 				if o.hx > o.hy:
-					M.ship_y += (1.0 if M.ship_y > o.y else -1.0) * 1.5
+					M.push_ship(0.0, (1.0 if M.ship_y > o.y else -1.0) * 1.5)
 				else:
-					M.ship_x += (1.0 if M.ship_x > o.x else -1.0) * 1.5
+					M.push_ship((1.0 if M.ship_x > o.x else -1.0) * 1.5, 0.0)
 				break
 	for i in range(obst.size() - 1, -1, -1):
 		if obst[i].s < M.s - 20:

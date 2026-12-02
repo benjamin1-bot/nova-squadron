@@ -311,6 +311,8 @@ func _from_lib(kind: String, s: float) -> void:
 	var n: Node3D = src.duplicate()
 	var x: float = r.x
 	var y: float = r.dy
+	if sf != null and kind != "d" and in_tunnel_span(s, x):
+		return
 	if sf != null:
 		y += ground_y(x, s)
 	var tr: Transform3D = M.frame(s)
@@ -970,25 +972,7 @@ func spawn_tunnel_body(s0: float, ln: float, key: String) -> void:
 	var ci := col_in_fn(key)
 	var inner := func(a: float, s: float) -> Vector2: return inner_pt(a, s)
 	if sf != null:
-		var pal: Dictionary = MPAL[pal_key()]
-		var gy := -(BY + 8.0)
-		var Hb := rng.randf_range(62, 90)
-		var XS := rng.randf_range(1.55, 1.9)
-		var outer := func(a: float, s: float) -> Vector2:
-			var ca := cos(a)
-			var sa := sin(a)
-			var R := 62.0 * (1.0 + 0.22 * N2(ca * 2.0, sa * 2.0, s * 0.012, 1.0, sd))
-			var up := maxf(0.0, sa)
-			var H := Hb * (0.8 + 0.45 * (N2(s, 0, 0, 0.012, sd + 2.0) * 0.5 + 0.5))
-			var x := ca * R * XS
-			var y := (up * H * (1.0 + 0.38 * N2(ca * 3.5, s * 0.025, 0, 1.0, sd + 8.0)) + 12.0 * (1.0 - up)) if sa > 0.0 else sa * R * 0.7
-			var j := (N2(x, y, s, 0.05, sd + 3.0) * 14.0 + N2(x, y, s, 0.15, sd + 5.0) * 4.0) * (1.0 if sa > -0.2 else 0.3)
-			x += ca * j
-			y += maxf(0.0, sa) * j
-			return Vector2(x, maxf(y, gy - 12.0))
-		var co := func(x: float, y: float, s: float) -> Color:
-			return pal_col(pal, (y - gy) / (Hb * 1.15) + N2(x, y * 1.5, s, 0.03, sd + 7.0) * 0.18, N2(x, s, 0, 0.03, sd + 9.0), N2(x, y, s, 0.09, sd + 11.0))
-		bore_body({"s0": s0, "len": ln, "inner": inner, "outer": outer, "col_in": ci, "col_out": co, "mat": tunnel_mat(key), "sd": sd, "lip": 6.0})
+		spawn_tunnel_mountain(s0, ln, key, ci, sd)
 	else:
 		var st: Dictionary = TUN[key]
 		var c1 := col(st.c1)
@@ -1534,3 +1518,122 @@ func spawn_shafts(s: float) -> void:
 		var b := Basis.from_euler(Vector3(rng.randf_range(-0.35, 0.35), rng.randf_range(0, 3), rng.randf_range(-0.5, 0.5))) * Basis.from_scale(Vector3(wdt, h, wdt * rng.randf_range(0.6, 1.4)))
 		mi.transform = Transform3D(tr.basis * b, tr.origin + tr.basis.x * (x0 + rng.randf_range(-14, 14)) + tr.basis.y * (BY + rng.randf_range(30, 90)) + tr.basis.y * (-h * 0.5))
 		_add_static(mi, ss + 10.0, ss - 10.0)
+
+
+# ---------------- Tunnel im Bergrücken: der Berg steht auf dem Boden und reicht über die ganze Breite ----------------
+var tunnel_spans: Array = []   # [s0, s1, halbe Breite] – dort kein Bodendekor
+func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: float) -> void:
+	var pal: Dictionary = MPAL[pal_key()]
+	var gy := -(BY + 8.0)
+	var XW := rng.randf_range(115.0, 145.0)
+	var Hb := rng.randf_range(72.0, 98.0)
+	var s1 := s0 + ln
+	tunnel_spans.append([s0 - 6.0, s1 + 6.0, XW + 12.0])
+	var ridge := func(x: float, s: float) -> float:
+		var p := maxf(0.0, 1.0 - pow(absf(x) / XW, 1.5))
+		var H := Hb * (0.8 + 0.45 * (N2(s, 0, 0, 0.01, sd) * 0.5 + 0.5))
+		# an den Rändern sanft in den Boden (inkl. Schluchtwand) übergehen
+		var base := ground_y(x, s) - 3.0
+		var y := gy + p * H + (N2(x, s, 0, 0.045, sd + 3.0) * 11.0 + N2(x, s, 0, 0.14, sd + 5.0) * 3.5) * minf(1.0, p * 3.0)
+		return maxf(y, base)
+	var colat := func(x: float, y: float, s: float) -> Color:
+		return pal_col(pal, (y - gy) / (Hb * 1.25) + N2(x, y * 1.5, s, 0.03, sd + 7.0) * 0.18, N2(x, s, 0, 0.03, sd + 9.0), N2(x, y, s, 0.09, sd + 11.0))
+	var mmat := _bore_mat()
+	# Bergrücken über der Bahn
+	var NX := 40
+	var STEP := 4.0
+	var cs := s0
+	while cs < s1 - 0.1:
+		var ce := minf(s1, cs + 60.0)
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_smooth_group(-1)
+		var sa := cs
+		while sa < ce - 0.01:
+			var sb := minf(ce, sa + STEP)
+			for i in NX:
+				var xa := -XW + float(i) / NX * 2.0 * XW
+				var xb := -XW + float(i + 1) / NX * 2.0 * XW
+				var q := [[xa, sa], [xb, sa], [xa, sb], [xb, sb]]
+				for tri in [[0, 2, 1], [1, 2, 3]]:
+					for j in tri:
+						var x: float = q[j][0]
+						var ss: float = q[j][1]
+						var y: float = ridge.call(x, ss)
+						st.set_color(colat.call(x, y, ss))
+						st.add_vertex(_w(ss, x, y))
+			sa = sb
+		st.generate_normals()
+		_add_static(_mesh_node(st.commit(), mmat), ce + 10.0, cs - 60.0)
+		cs = ce
+	# Innenröhre
+	var SEG := 40
+	var TSTEP := 2.6
+	var NR := maxi(2, roundi(ln / TSTEP))
+	var r0 := 0
+	var tm := tunnel_mat(key)
+	while r0 < NR:
+		var r1 := mini(NR, r0 + 22)
+		var st2 := SurfaceTool.new()
+		st2.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st2.set_smooth_group(-1)
+		for r in range(r0, r1):
+			var sa2 := s0 + ln * r / NR
+			var sb2 := s0 + ln * (r + 1) / NR
+			for k in SEG:
+				var aa := k * TAU / SEG
+				var ab := (k + 1) * TAU / SEG
+				_q(st2, [inner_pt(aa, sa2), sa2], [inner_pt(ab, sa2), sa2], [inner_pt(aa, sb2), sb2], [inner_pt(ab, sb2), sb2], ci)
+		st2.generate_normals()
+		_add_static(_mesh_node(st2.commit(), tm), s0 + ln * r1 / NR + 20.0, s0 + ln * r0 / NR - 70.0)
+		r0 = r1
+	# Felswände an Ein- und Ausgang: von der Röhrenkante bis zum Bergumriss, ohne Spalt
+	for pair in [[s0, 1.0], [s1, -1.0]]:
+		var se: float = pair[0]
+		var dir: float = pair[1]
+		var st3 := SurfaceTool.new()
+		st3.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st3.set_smooth_group(-1)
+		var NL := 8
+		var outline := func(a: float) -> Vector2:
+			var d := Vector2(cos(a), sin(a))
+			var lo := 1.0
+			var hi := 400.0
+			for it in 18:
+				var m := (lo + hi) * 0.5
+				var pp := d * m
+				var inside: bool = absf(pp.x) < XW * 0.98 and pp.y < float(ridge.call(pp.x, se)) and pp.y > gy - 14.0
+				if inside:
+					lo = m
+				else:
+					hi = m
+			return d * lo
+		var P := func(k: int, tt: float) -> Array:
+			var a := k * TAU / SEG
+			var i: Vector2 = inner_pt(a, se)
+			var o: Vector2 = outline.call(a)
+			if o.length() < i.length():
+				o = i
+			var pt := i.lerp(o, tt)
+			var depth := sin(minf(tt * 3.0, 1.0) * PI * 0.5) * (N2(pt.x, pt.y, 0, 0.08, sd + 13.0) * 0.5 + 0.5) * 7.0
+			var cc: Color = (ci.call(i.x, i.y, se) as Color).lerp(colat.call(pt.x, pt.y, se), minf(1.0, tt * 3.0))
+			return [pt, se - dir * depth, cc]
+		for l in NL:
+			var t0 := pow(float(l) / NL, 1.6)
+			var t1 := pow(float(l + 1) / NL, 1.6)
+			for k in SEG:
+				var A: Array = P.call(k, t0)
+				var Bv: Array = P.call((k + 1) % SEG, t0)
+				var C: Array = P.call(k, t1)
+				var D: Array = P.call((k + 1) % SEG, t1)
+				for v in [A, C, Bv, Bv, C, D]:
+					st3.set_color(v[2])
+					st3.add_vertex(_w(v[1], v[0].x, v[0].y))
+		st3.generate_normals()
+		_add_static(_mesh_node(st3.commit(), mmat), se + 20.0, se - 70.0)
+
+func in_tunnel_span(s: float, x: float) -> bool:
+	for sp in tunnel_spans:
+		if s > sp[0] - 80.0 and s < sp[1] + 25.0 and absf(x) < sp[2]:
+			return true
+	return false

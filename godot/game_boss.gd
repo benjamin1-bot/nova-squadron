@@ -1378,8 +1378,7 @@ func update_boss(dt: float) -> void:
 					var dx: float = p.x - M.ship_x
 					var dy: float = p.y - M.ship_y
 					var f := 7.5 * dt
-					M.ship_x += signf(dx) * minf(absf(dx), f)
-					M.ship_y += signf(dy) * minf(absf(dy), f * 0.7)
+					M.push_ship(signf(dx) * minf(absf(dx), f), signf(dy) * minf(absf(dy), f * 0.7))
 				if not b.has("tbeam"):
 					var tb := MeshInstance3D.new()
 					tb.mesh = shapes.cyl

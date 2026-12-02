@@ -62,7 +62,7 @@ func build(d: Dictionary, outline := true) -> StandardMaterial3D:
 	if basic or add:
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		if d.get("toneMapped", true) == false or add:
-			m.albedo_color = Color(col.r * 1.6, col.g * 1.6, col.b * 1.6)
+			m.albedo_color = Color(col.r * 2.6, col.g * 2.6, col.b * 2.6)
 	else:
 		m.metallic = float(d.get("metal", 0.0))
 		m.roughness = float(d.get("rough", 1.0))
@@ -204,7 +204,7 @@ func glow(col: Color, size: float, op := 1.0, ring := false) -> MeshInstance3D:
 		m.disable_fog = true
 		m.no_depth_test = false
 		m.albedo_texture = tex("ringTex" if ring else "glowTex")
-		m.albedo_color = Color(col.r * 1.05, col.g * 1.05, col.b * 1.05, minf(1.0, op * 0.95))
+		m.albedo_color = Color(col.r * 2.0, col.g * 2.0, col.b * 2.0, minf(1.0, op * 0.95))
 		glow_mats[k] = m
 	var mi := MeshInstance3D.new()
 	mi.mesh = glow_quad
