@@ -328,6 +328,8 @@ func _ready() -> void:
 		elif a.begins_with("--boss="):
 			set_meta("force_boss", int(a.substr(7)))
 			start_wave = 4
+		elif a == "--quick":
+			set_meta("quick", true)
 		elif a == "--menushot":
 			set_meta("menushot", true)
 		elif a == "--passage":
@@ -2240,6 +2242,12 @@ func log_at(t: String) -> void:
 
 func _autotest_step(dt: float) -> void:
 	at_frames += 1
+	if has_meta("quick"):
+		if t_game > 7.0 and not has_meta("q_done"):
+			set_meta("q_done", true)
+			await _screenshot("vergleich")
+			get_tree().quit()
+		return
 	if absf(t_game - 8.0) < dt * 0.5:
 		game.fire_missiles()
 		log_at("Raketen abgefeuert")

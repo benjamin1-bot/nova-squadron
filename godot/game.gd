@@ -1882,6 +1882,7 @@ func player_death() -> void:
 func show_over() -> void:
 	state = "over"
 	hud.visible = false
+	M.audio.play_music("over")
 	M.menu.show_over(score, wave)
 
 func do_roll() -> void:
@@ -1927,7 +1928,8 @@ func fire_nuke() -> void:
 		return
 	nukes -= 1
 	trauma = 1.0
-	M.audio.sfx("boom_big", 0.0, 0.0)
+	M.audio.sfx("nova", 0.0, 0.0)
+	later(0.08, func(): M.audio.sfx("boom_big", -2.0, 0.0))
 	M.flash_fx = 1.2
 	for k in 3:
 		var p := w_of(M.ship_x, M.ship_y, -20 - k * 25)

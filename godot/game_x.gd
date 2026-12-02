@@ -268,7 +268,7 @@ func world_cleared() -> void:
 	M.audio.sfx("pickup", 0.0, 0.0)
 	later(3.4, func():
 		warp_t = 0.0
-		M.audio.sfx("whoosh", 0.0, 0.0))
+		M.audio.sfx("warp", 0.0, 0.0))
 	M.put_save("world", (M.widx + 1) % M.WORLDS.size())
 	M.set_carry({"score": score, "wave": wave, "nmis": nmis, "nukes": nukes, "wpn": wpn, "wlv": wlv, "hull": M.hull})
 

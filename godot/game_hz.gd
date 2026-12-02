@@ -857,7 +857,9 @@ func _world_events(dt: float) -> void:
 			var x := clampf(M.ship_x + rand(-6, 6), -BX, BX)
 			var p := w_of(x, BY + 30, -60)
 			var q := w_of(x + rand(-3, 3), -BY - 12, -60)
-			later(0.6, func(): _bolt(p, q, true))
+			later(0.6, func():
+				_bolt(p, q, true)
+				M.audio.sfx("thunder", -3.0, 0.0))
 			var warnl := glow(Color(0.7, 1.0, 0.9), 16, 0.6)
 			M.add_child(warnl)
 			warnl.global_position = p

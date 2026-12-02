@@ -873,6 +873,7 @@ func boss_defeated(b: Dictionary) -> void:
 		add_score(bonus)
 		M.audio.play_music("play")
 		banner(b.def.name, "ZERSTÖRT  +%d" % bonus)
+		M.audio.sfx("fanfare", -2.0, 0.0)
 		later(3.0, world_cleared))
 
 func _remove_boss(b: Dictionary) -> void:
@@ -1100,6 +1101,7 @@ func _update_arms(b: Dictionary, dt: float) -> void:
 		b.arm = b.get("arm", 0) ^ 1
 		if na > 0 and nb > 0:
 			toast("WAFFEN WECHSELN", Color(1.0, 0.7, 0.38))
+			M.audio.sfx("charge", -4.0, 0.0)
 	var both := na == 0 or nb == 0
 	for e in ps:
 		var out: bool = both or (b.parts.find(e) % 2) == b.get("arm", 0)
@@ -1143,6 +1145,7 @@ func spawn_boss_beam(md: String, a0: float) -> void:
 	bb.e2 = pods[1]
 	bbeams.append(bb)
 	toast("LASERSTRAHL – AUSWEICHEN!", Color(1.0, 0.38, 0.88))
+	M.audio.sfx("charge", -4.0, 0.0)
 
 func _update_boss_beams(dt: float) -> void:
 	for i in range(bbeams.size() - 1, -1, -1):
@@ -1235,14 +1238,14 @@ func update_boss(dt: float) -> void:
 			if p.z <= -60:
 				p.z = -60
 				b.state = "fight"
-				banner(def.name, "BOSS · " + def.tip, true)
+				banner(def.name, "BOSS %d/%d · %s" % [BOSSES.find(def) + 1, BOSSES.size(), def.tip], true)
 		else:
 			p.z += maxf(24, (-60 - p.z) * 1.15) * dt
 			p.y += (4 - p.y) * minf(1, dt)
 			if p.z >= -60:
 				p.z = -60
 				b.state = "fight"
-				banner(def.name, "BOSS · " + def.tip, true)
+				banner(def.name, "BOSS %d/%d · %s" % [BOSSES.find(def) + 1, BOSSES.size(), def.tip], true)
 		b.p = p
 	elif b.state == "fight":
 		var enr: bool = b.core != null and not b.core.invul and not b.get("hatchShut", false)

@@ -5,7 +5,7 @@ var music: AudioStreamPlayer
 var pool: Array = []
 var pool_i := 0
 var streams := {}
-var tracks := {"menu": ["menu_zuendung"], "play": ["play_donnerschlag", "play_vollgas", "play_nachbrenner", "play_sternenwind"], "boss": ["boss_schlachtschiff", "boss_puls"]}
+var tracks := {"menu": ["menu_zuendung"], "play": ["play_donnerschlag", "play_vollgas", "play_hochspannung", "play_nachbrenner", "play_sternenwind"], "boss": ["boss_schlachtschiff", "boss_sturmangriff", "boss_puls", "boss_finsternis"], "over": ["over"]}
 var cat := ""
 var last_track := ""
 var gap_t := -1.0
@@ -17,7 +17,7 @@ func _ready() -> void:
 	music = AudioStreamPlayer.new()
 	music.volume_db = -7.0
 	add_child(music)
-	music.finished.connect(func(): gap_t = 2.0)
+	music.finished.connect(func(): gap_t = 2.0 if cat != "over" else -1.0)
 	for i in 14:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
