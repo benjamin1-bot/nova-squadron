@@ -355,7 +355,10 @@ func _ready() -> void:
 	world = load("res://world.gd").new()
 	add_child(world)
 	world.setup(self)
+	var _t0 := Time.get_ticks_msec()
 	world.apply_env()
+	if autotest:
+		log_at("Weltaufbau (Himmel, Panorama): %d ms" % (Time.get_ticks_msec() - _t0))
 	apply_gfx()
 	_make_ship()
 	_make_hud()
