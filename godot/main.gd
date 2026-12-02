@@ -849,10 +849,11 @@ func _make_environment() -> void:
 	# kräftiges Leuchten: helle Effekte (Schüsse, Explosionen, Triebwerke, Neon) strahlen weit aus
 	env.glow_intensity = 1.0
 	env.glow_strength = 1.15
-	env.glow_bloom = 0.12
+	env.glow_bloom = 0.02
 	env.glow_hdr_threshold = 0.85
 	env.glow_hdr_scale = 2.4
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.glow_intensity = 0.8
 	env.set_glow_level(0, 0.0)
 	env.set_glow_level(1, 1.0)
 	env.set_glow_level(2, 1.0)
