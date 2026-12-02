@@ -62,7 +62,7 @@ func build(d: Dictionary, outline := true) -> StandardMaterial3D:
 	if basic or add:
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		if d.get("toneMapped", true) == false or add:
-			m.albedo_color = Color(col.r * 2.6, col.g * 2.6, col.b * 2.6)
+			m.albedo_color = Color(col.r * 1.5, col.g * 1.5, col.b * 1.5)
 	else:
 		m.metallic = float(d.get("metal", 0.0))
 		m.roughness = float(d.get("rough", 1.0))
@@ -114,6 +114,87 @@ func build(d: Dictionary, outline := true) -> StandardMaterial3D:
 		m.next_pass = M.outline_mat
 	return m
 
+# ---------- Feindetail für Metalloberflächen: Blechplatten, Fugen, Nieten, Wartungsklappen ----------
+var detail_alb: Texture2D
+var detail_nrm: Texture2D
+func _make_detail() -> void:
+	var N := 512
+	var img := Image.create(N, N, false, Image.FORMAT_RGBA8)
+	img.fill(Color(1, 1, 1))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	# Platten rekursiv teilen
+	var rects: Array = [Rect2i(0, 0, N, N)]
+	var out: Array = []
+	while not rects.is_empty():
+		var r: Rect2i = rects.pop_back()
+		if (r.size.x > 70 or r.size.y > 70) and (rng.randf() < 0.85 or r.size.x > 200):
+			if r.size.x >= r.size.y:
+				var c := int(r.size.x * rng.randf_range(0.3, 0.7))
+				rects.append(Rect2i(r.position, Vector2i(c, r.size.y)))
+				rects.append(Rect2i(r.position + Vector2i(c, 0), Vector2i(r.size.x - c, r.size.y)))
+			else:
+				var c2 := int(r.size.y * rng.randf_range(0.3, 0.7))
+				rects.append(Rect2i(r.position, Vector2i(r.size.x, c2)))
+				rects.append(Rect2i(r.position + Vector2i(0, c2), Vector2i(r.size.x, r.size.y - c2)))
+		else:
+			out.append(r)
+	for r in out:
+		var v: float = rng.randf_range(0.86, 1.0)
+		img.fill_rect(r, Color(v, v, v))
+		# Fugen
+		img.fill_rect(Rect2i(r.position.x, r.position.y, r.size.x, 2), Color(0.42, 0.42, 0.44))
+		img.fill_rect(Rect2i(r.position.x, r.position.y, 2, r.size.y), Color(0.42, 0.42, 0.44))
+		# Nieten an den Kanten
+		if rng.randf() < 0.6:
+			var step := 14
+			for x in range(r.position.x + 6, r.position.x + r.size.x - 4, step):
+				img.fill_rect(Rect2i(x, r.position.y + 5, 2, 2), Color(0.6, 0.6, 0.62))
+				img.fill_rect(Rect2i(x, r.position.y + r.size.y - 6, 2, 2), Color(0.6, 0.6, 0.62))
+		# Wartungsklappe / Lüftungsschlitze
+		if r.size.x > 50 and r.size.y > 40 and rng.randf() < 0.35:
+			var cx: int = r.position.x + r.size.x / 2
+			var cy: int = r.position.y + r.size.y / 2
+			if rng.randf() < 0.5:
+				for k in 5:
+					img.fill_rect(Rect2i(cx - 16, cy - 12 + k * 6, 32, 2), Color(0.38, 0.38, 0.4))
+			else:
+				img.fill_rect(Rect2i(cx - 14, cy - 10, 28, 1), Color(0.5, 0.5, 0.52))
+				img.fill_rect(Rect2i(cx - 14, cy + 10, 28, 1), Color(0.5, 0.5, 0.52))
+				img.fill_rect(Rect2i(cx - 14, cy - 10, 1, 20), Color(0.5, 0.5, 0.52))
+				img.fill_rect(Rect2i(cx + 14, cy - 10, 1, 21), Color(0.5, 0.5, 0.52))
+	var n := img.duplicate()
+	img.generate_mipmaps()
+	detail_alb = ImageTexture.create_from_image(img)
+	n.bump_map_to_normal_map(2.5)
+	n.generate_mipmaps()
+	detail_nrm = ImageTexture.create_from_image(n)
+
+func _apply_detail(m: StandardMaterial3D, name: String) -> void:
+	var keys := ["M.ship", "M.e", "M.i", "M.h", "M.boss", "M.wreck", "M.station", "M.rust", "M.missile", "M.bldg"]
+	var ok := false
+	for k in keys:
+		if name.begins_with(k) and name != "M.eRed":
+			ok = true
+	if name.begins_with("X|S") and name.find("|T_") >= 0:
+		ok = true
+	if not ok or m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+		return
+	if detail_alb == null:
+		_make_detail()
+	m.detail_enabled = true
+	m.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	m.detail_albedo = detail_alb
+	m.detail_normal = detail_nrm
+	m.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+	m.uv2_triplanar = true
+	var big := name.begins_with("M.boss") or name.begins_with("M.wreck") or name.begins_with("M.station") or name.begins_with("M.bldg") or name.begins_with("X|")
+	m.uv2_scale = Vector3.ONE * (0.12 if big else 0.55)
+	if not m.normal_enabled:
+		m.normal_enabled = true
+		m.normal_texture = detail_nrm
+		m.normal_scale = 0.6
+
 func mat(name: String, outline := true) -> StandardMaterial3D:
 	var key := name + ("" if outline else "#no")
 	if mats.has(key):
@@ -131,6 +212,7 @@ func mat(name: String, outline := true) -> StandardMaterial3D:
 		m = build(d, outline)
 	else:
 		m = StandardMaterial3D.new()
+	_apply_detail(m, name)
 	mats[key] = m
 	return m
 
@@ -204,7 +286,7 @@ func glow(col: Color, size: float, op := 1.0, ring := false) -> MeshInstance3D:
 		m.disable_fog = true
 		m.no_depth_test = false
 		m.albedo_texture = tex("ringTex" if ring else "glowTex")
-		m.albedo_color = Color(col.r * 1.6, col.g * 1.6, col.b * 1.6, minf(1.0, op * 0.95))
+		m.albedo_color = Color(col.r * 1.1, col.g * 1.1, col.b * 1.1, minf(1.0, op * 0.9))
 		glow_mats[k] = m
 	var mi := MeshInstance3D.new()
 	mi.mesh = glow_quad

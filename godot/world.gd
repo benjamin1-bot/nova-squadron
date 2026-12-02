@@ -154,19 +154,16 @@ func hash3(x: int, y: int, z: int) -> float:
 	h = h ^ (h >> 16)
 	return float(h & 0xffffffff) / 4294967296.0
 
+var _fn: FastNoiseLite
+## Wertrauschen (0..1) – in C++ berechnet (FastNoiseLite), damit der Weltaufbau während des Flugs nicht ruckelt
 func vnoise(x: float, y: float, z: float) -> float:
-	var xi := int(floorf(x))
-	var yi := int(floorf(y))
-	var zi := int(floorf(z))
-	var xf := x - xi
-	var yf := y - yi
-	var zf := z - zi
-	var u := xf * xf * (3.0 - 2.0 * xf)
-	var v := yf * yf * (3.0 - 2.0 * yf)
-	var w := zf * zf * (3.0 - 2.0 * zf)
-	var a := lerpf(lerpf(hash3(xi, yi, zi), hash3(xi + 1, yi, zi), u), lerpf(hash3(xi, yi + 1, zi), hash3(xi + 1, yi + 1, zi), u), v)
-	var b := lerpf(lerpf(hash3(xi, yi, zi + 1), hash3(xi + 1, yi, zi + 1), u), lerpf(hash3(xi, yi + 1, zi + 1), hash3(xi + 1, yi + 1, zi + 1), u), v)
-	return lerpf(a, b, w)
+	if _fn == null:
+		_fn = FastNoiseLite.new()
+		_fn.noise_type = FastNoiseLite.TYPE_VALUE_CUBIC
+		_fn.frequency = 1.0
+		_fn.fractal_type = FastNoiseLite.FRACTAL_NONE
+		_fn.seed = 1234
+	return clampf(_fn.get_noise_3d(x, y, z) * 0.5 + 0.5, 0.0, 1.0)
 
 func ground_h(x: float, sa: float) -> float:
 	if sf == null:
@@ -473,6 +470,7 @@ func bore_body(o: Dictionary) -> void:
 		var mi := _mesh_node(st.commit(), mat)
 		_add_static(mi, ring_s.call(r1) + 20.0, ring_s.call(r0) - 70.0)
 		r0 = r1
+		await get_tree().process_frame
 	# Mündungen: Lippe vom Innenrand zur Außenkante
 	var lip: float = o.get("lip", 5.0)
 	var sd: float = o.get("sd", 0.0)
@@ -503,6 +501,7 @@ func bore_body(o: Dictionary) -> void:
 					st.add_vertex(_w(v[1], v[0].x, v[0].y))
 		st.generate_normals()
 		_add_static(_mesh_node(st.commit(), mat), se + 20.0, se - 70.0)
+		await get_tree().process_frame
 
 func _q(st: SurfaceTool, A: Array, Bv: Array, C: Array, D: Array, cf: Callable) -> void:
 	for v in [A, C, Bv, Bv, C, D]:
@@ -544,7 +543,7 @@ func spawn_massif(s: float) -> void:
 	var col_in := func(x: float, y: float, ss: float) -> Color:
 		var c: Color = col_out.call(x, y, ss)
 		return Color(c.r * 0.72, c.g * 0.72, c.b * 0.72)
-	bore_body({"s0": s - D / 2.0, "len": D, "inner": inner, "outer": outer, "col_in": col_in, "col_out": col_out, "sd": sd, "seg": 32, "step": 3.0, "lip": 2.5, "nl": 6})
+	await bore_body({"s0": s - D / 2.0, "len": D, "inner": inner, "outer": outer, "col_in": col_in, "col_out": col_out, "sd": sd, "seg": 32, "step": 3.0, "lip": 2.5, "nl": 6})
 	if str(HW.get("gmat", "")) == "lava":
 		var gl: Node3D = M.assets.glow(Color.hex(0xff6020ff), rx * 3.0, 0.5)
 		gl.global_transform = Transform3D(Basis(), _w(s, hx, hy))
@@ -972,7 +971,7 @@ func spawn_tunnel_body(s0: float, ln: float, key: String) -> void:
 	var ci := col_in_fn(key)
 	var inner := func(a: float, s: float) -> Vector2: return inner_pt(a, s)
 	if sf != null:
-		spawn_tunnel_mountain(s0, ln, key, ci, sd)
+		await spawn_tunnel_mountain(s0, ln, key, ci, sd)
 	else:
 		var st: Dictionary = TUN[key]
 		var c1 := col(st.c1)
@@ -992,7 +991,7 @@ func spawn_tunnel_body(s0: float, ln: float, key: String) -> void:
 			if n > 0.78:
 				c = c.lerp(c3, 0.35)
 			return c
-		bore_body({"s0": s0, "len": ln, "inner": inner, "outer": outer, "col_in": ci, "col_out": co, "mat": tunnel_mat(key), "sd": sd, "lip": 4.0})
+		await bore_body({"s0": s0, "len": ln, "inner": inner, "outer": outer, "col_in": ci, "col_out": co, "mat": tunnel_mat(key), "sd": sd, "lip": 4.0})
 
 var crys_mesh: CylinderMesh
 func _crystal_mesh() -> CylinderMesh:
@@ -1013,7 +1012,7 @@ func _place_wall(g: Node3D, s: float, x: float, y: float, a: float) -> void:
 func spawn_tunnel(s0: float, ln: float) -> void:
 	var key := tunnel_key()
 	var st: Dictionary = TUN[key]
-	spawn_tunnel_body(s0, ln, key)
+	await spawn_tunnel_body(s0, ln, key)
 	var s1 := s0 + ln
 	# Leuchtpilze (Pilzwald) – manche schießen Sporen
 	if str(HW.get("gmat", "")) == "fungus":
@@ -1566,6 +1565,7 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 		st.generate_normals()
 		_add_static(_mesh_node(st.commit(), mmat), ce + 10.0, cs - 60.0)
 		cs = ce
+		await get_tree().process_frame
 	# Innenröhre
 	var SEG := 40
 	var TSTEP := 2.6
@@ -1587,6 +1587,7 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 		st2.generate_normals()
 		_add_static(_mesh_node(st2.commit(), tm), s0 + ln * r1 / NR + 20.0, s0 + ln * r0 / NR - 70.0)
 		r0 = r1
+		await get_tree().process_frame
 	# Felswände an Ein- und Ausgang: von der Röhrenkante bis zum Bergumriss, ohne Spalt
 	for pair in [[s0, 1.0], [s1, -1.0]]:
 		var se: float = pair[0]
@@ -1631,6 +1632,7 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 					st3.add_vertex(_w(v[1], v[0].x, v[0].y))
 		st3.generate_normals()
 		_add_static(_mesh_node(st3.commit(), mmat), se + 20.0, se - 70.0)
+		await get_tree().process_frame
 
 func in_tunnel_span(s: float, x: float) -> bool:
 	for sp in tunnel_spans:

@@ -847,13 +847,12 @@ func _make_environment() -> void:
 	env.tonemap_white = 6.0
 	env.glow_enabled = true
 	# kräftiges Leuchten: helle Effekte (Schüsse, Explosionen, Triebwerke, Neon) strahlen weit aus
-	env.glow_intensity = 1.0
-	env.glow_strength = 1.15
+	env.glow_intensity = 0.55
+	env.glow_strength = 0.9
 	env.glow_bloom = 0.02
-	env.glow_hdr_threshold = 0.85
+	env.glow_hdr_threshold = 1.05
 	env.glow_hdr_scale = 2.4
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	env.glow_intensity = 0.8
 	env.set_glow_level(0, 0.0)
 	env.set_glow_level(1, 1.0)
 	env.set_glow_level(2, 1.0)
@@ -1049,10 +1048,124 @@ func _find_ship_parts(n: Node) -> void:
 				ship_shield = mi
 				mi.visible = false
 
+## zusätzliche Feinheiten am Jäger: Blechfugen, Lüftungsgitter, Cockpitrahmen, Flügelzäune,
+## Kühlringe an den Kanonen, Düsenlamellen, Turbinen, Raketenflossen, Sensoren und Lichter
+func _find_g(n: Node) -> Node3D:
+	for c in n.get_children():
+		if c is Node3D and absf((c as Node3D).scale.x - 0.75) < 0.01 and c.get_child_count() > 10:
+			return c
+		var r := _find_g(c)
+		if r != null:
+			return r
+	return null
+
+func _add_ship_details(sm: Node3D) -> void:
+	var g := _find_g(sm)
+	if g == null:
+		return
+	var dark: Material = assets.mat("M.shipDark", false)
+	var hull: Material = assets.mat("M.shipHull", false)
+	var acc: Material = assets.mat("M.shipAccent", false)
+	var blk: Material = assets.mat("M.black", false)
+	var red: Material = assets.mat("M.shipRed", false)
+	var box := func(m: Material, sx: float, sy: float, sz: float, x: float, y: float, z: float, rot := Vector3.ZERO) -> MeshInstance3D:
+		var b := BoxMesh.new()
+		b.size = Vector3(sx, sy, sz)
+		var mi := MeshInstance3D.new()
+		mi.mesh = b
+		mi.material_override = m
+		mi.position = Vector3(x, y, z)
+		mi.rotation = rot
+		g.add_child(mi)
+		return mi
+	var cyl := func(m: Material, r: float, h: float, x: float, y: float, z: float, rot := Vector3(PI / 2, 0, 0), r2 := -1.0) -> MeshInstance3D:
+		var c := CylinderMesh.new()
+		c.top_radius = r
+		c.bottom_radius = r if r2 < 0 else r2
+		c.height = h
+		c.radial_segments = 14
+		c.rings = 1
+		var mi := MeshInstance3D.new()
+		mi.mesh = c
+		mi.material_override = m
+		mi.position = Vector3(x, y, z)
+		mi.rotation = rot
+		g.add_child(mi)
+		return mi
+	# Blechfugen auf dem Rumpf
+	for z in [-0.75, -0.05, 0.75, 1.45]:
+		box.call(blk, 1.22, 0.02, 0.035, 0, 0.312, z)
+	for sx in [-1.0, 1.0]:
+		box.call(blk, 0.03, 0.02, 2.9, sx * 0.44, 0.312, 0.55)
+		box.call(blk, 0.02, 0.5, 0.03, sx * 0.627, 0.0, 0.2)
+		box.call(blk, 0.02, 0.5, 0.03, sx * 0.627, 0.0, 1.2)
+	# Lüftungsgitter hinter dem Cockpit
+	for sx in [-1.0, 1.0]:
+		box.call(dark, 0.32, 0.04, 0.55, sx * 0.3, 0.33, 0.2)
+		for k in 5:
+			box.call(blk, 0.27, 0.03, 0.035, sx * 0.3, 0.355, 0.0 + k * 0.1)
+	# Cockpitrahmen
+	for sx in [-1.0, 1.0]:
+		box.call(dark, 0.045, 0.05, 0.95, sx * 0.34, 0.36, -0.6, Vector3(0, sx * 0.08, sx * 0.35))
+	box.call(dark, 0.66, 0.05, 0.05, 0, 0.5, -0.35)
+	box.call(dark, 0.5, 0.05, 0.05, 0, 0.42, -0.95)
+	# Messspitze am Bug
+	cyl.call(dark, 0.035, 0.6, 0, 0, -3.75)
+	cyl.call(red, 0.05, 0.08, 0, 0, -4.05)
+	# Flügel: Zäune, Klappen, Kantenstreifen
+	for sx in [-1.0, 1.0]:
+		var ry: float = sx * 0.32
+		box.call(acc, 0.95, 0.02, 0.38, sx * 1.55, 0.0, 1.05, Vector3(0, ry, 0))
+		box.call(dark, 2.3, 0.05, 0.08, sx * 1.42, -0.03, 0.3, Vector3(0, ry, 0))
+		box.call(blk, 1.1, 0.03, 0.05, sx * 1.6, 0.0, 1.5, Vector3(0, ry, 0))
+		box.call(dark, 0.04, 0.2, 0.7, sx * 1.95, 0.08, 0.95, Vector3(0, ry, 0))
+		box.call(dark, 0.04, 0.16, 0.55, sx * 1.25, 0.07, 0.85, Vector3(0, ry, 0))
+		# Kühlringe an den Kanonen
+		for k in 3:
+			cyl.call(dark, 0.13, 0.07, sx * 2.52, 0, -0.55 - k * 0.3)
+		cyl.call(blk, 0.09, 0.06, sx * 2.52, 0, -2.18)
+		# Raketenflossen
+		for k in 4:
+			var a := k * PI / 2.0 + PI / 4.0
+			box.call(acc, 0.02, 0.18, 0.22, sx * 1.55 + cos(a) * 0.12, -0.25 + sin(a) * 0.12, 1.05, Vector3(0, 0, a))
+		# Düsenlamellen und Turbine
+		for k in 10:
+			var a2 := k * TAU / 10.0
+			box.call(dark, 0.05, 0.16, 0.42, sx * 0.6 + cos(a2) * 0.36, sin(a2) * 0.36, 3.02, Vector3(0, 0, a2 + PI / 2.0))
+		cyl.call(blk, 0.27, 0.05, sx * 0.6, 0, 2.62)
+		for k in 6:
+			var a3 := k * TAU / 6.0
+			box.call(dark, 0.04, 0.24, 0.03, sx * 0.6 + cos(a3) * 0.12, sin(a3) * 0.12, 2.6, Vector3(0, 0, a3))
+		cyl.call(acc, 0.35, 0.05, sx * 0.6, 0, 1.4)
+		# Einlass-Leuchtstreifen
+		var gl: Node3D = assets.glow(Color(0.3, 0.8, 1.0), 0.35, 0.8)
+		gl.position = Vector3(sx * 0.78, 0.2, -0.62)
+		g.add_child(gl)
+		# Lufteinlass-Lamellen
+		for k in 3:
+			box.call(dark, 0.24, 0.025, 0.04, sx * 0.78, -0.16 + k * 0.1, -0.67)
+	# Bauch: Sensorkuppel und Fahrwerksklappen
+	var sp := SphereMesh.new()
+	sp.radius = 0.17
+	sp.height = 0.24
+	var sd := MeshInstance3D.new()
+	sd.mesh = sp
+	sd.material_override = assets.mat("M.glass", false)
+	sd.position = Vector3(0, -0.56, -0.3)
+	g.add_child(sd)
+	for z in [0.0, 0.9]:
+		box.call(blk, 0.5, 0.02, 0.03, 0, -0.55, z)
+	# Hecklicht oben
+	var tl: Node3D = assets.glow(Color(1, 1, 1), 0.3, 0.9)
+	tl.position = Vector3(0.2, 1.06, 1.4)
+	g.add_child(tl)
+
 func _make_ship() -> void:
 	ship = Node3D.new()
 	var sm: Node3D = assets.model("ship")
+	sm.scale = Vector3.ONE * 0.8
 	ship.add_child(sm)
+	_add_ship_details(sm)
 	ship_flames = []
 	ship_shield = null
 	_find_ship_parts(sm)

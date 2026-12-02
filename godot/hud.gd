@@ -277,6 +277,36 @@ func _draw() -> void:
 			continue
 		var pc: Color = pp.col
 		_text(pp.txt, pp.p - Vector2(0, k * 36.0 * K), int(pp.fs), Color(pc.r, pc.g, pc.b, 1.0 - k * k), HORIZONTAL_ALIGNMENT_CENTER, -1, true)
+	# ---- Fadenkreuz wie HTML: grün, rot sobald ein Ziel erfasst ist oder getroffen wird ----
+	if G.state == "play" and cam != null and M.ship.visible:
+		var tr: Transform3D = M.frame(M.s)
+		var fw: Vector3 = -tr.basis.z
+		var dirw: Vector3 = (fw + tr.basis.x * (M.aim.x * 0.32 + M.tilt_x * 0.25) + tr.basis.y * (M.aim.y * 0.26 + M.tilt_y * 0.25)).normalized()
+		var sw: Vector3 = M.ship.global_position
+		var far_p: Vector3 = sw + dirw * 60.0
+		if G.auto_aim and G.lock != null:
+			far_p = G.lock.wp
+		var near_p: Vector3 = sw + dirw * 22.0
+		G.hit_t = maxf(0.0, G.hit_t - get_process_delta_time())
+		var red: bool = G.lock != null or G.hit_t > 0.0
+		var cc := Color("#ff2a2a") if red else Color("#3dff5c")
+		var ch: Texture2D = M.assets.tex("chTex")
+		var gt: Texture2D = M.assets.tex("glowTex")
+		if not cam.is_position_behind(far_p):
+			var fp := cam.unproject_position(far_p)
+			var gs := s.y * 0.11 * (1.0 + 0.1 * sin(Time.get_ticks_msec() * 0.008))
+			if gt != null:
+				draw_texture_rect(gt, Rect2(fp - Vector2(gs, gs) * 0.5, Vector2(gs, gs)), false, Color(cc.r, cc.g, cc.b, 0.35))
+			var cs := s.y * 0.068
+			if ch != null:
+				draw_texture_rect(ch, Rect2(fp - Vector2(cs, cs) * 0.5, Vector2(cs, cs)), false, Color(cc.r * 1.3, cc.g * 1.3, cc.b * 1.3))
+			else:
+				draw_arc(fp, cs * 0.4, 0, TAU, 32, cc, 2.0)
+		if not cam.is_position_behind(near_p):
+			var np := cam.unproject_position(near_p)
+			var ns := s.y * 0.024
+			if ch != null:
+				draw_texture_rect(ch, Rect2(np - Vector2(ns, ns) * 0.5, Vector2(ns, ns)), false, Color(0.56, 0.96, 1.0, 0.7))
 	# ---- Zielfeld ----
 	var ac := aim_center()
 	var ar := 64.0 * K

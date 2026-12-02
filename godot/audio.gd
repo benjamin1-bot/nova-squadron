@@ -22,6 +22,9 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		pool.append(p)
+	# alle Effekte vorab laden – sonst ruckelt es beim ersten Abspielen
+	for n in ["laser", "hit", "clang", "boom", "boom_big", "missile", "pickup", "hurt", "shield", "roll", "whoosh", "charge", "cube", "zap", "thunder", "warp", "nova", "alarm", "fanfare"]:
+		_load(n)
 
 func _load(n: String) -> AudioStream:
 	if streams.has(n):

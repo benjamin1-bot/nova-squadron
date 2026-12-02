@@ -295,7 +295,7 @@ func glow_mat(col: Color, op := 0.8, ring := false) -> StandardMaterial3D:
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	var ot: Texture2D = M.assets.tex("ringTex" if ring else "glowTex")
 	m.albedo_texture = ot if ot != null else (ring_tex if ring else glow_tex)
-	m.albedo_color = Color(col.r * 2.4, col.g * 2.4, col.b * 2.4, minf(1.0, op * 0.95))
+	m.albedo_color = Color(col.r * 1.3, col.g * 1.3, col.b * 1.3, minf(1.0, op * 0.9))
 	m.no_depth_test = false
 	m.set("disable_fog", true)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -391,6 +391,7 @@ func _make_hud() -> void:
 	auto_aim = bool(M.get_save().get("auto", false))
 
 var hud2: Control
+var hit_t := 0.0
 var auto_aim := false
 func pause_game() -> void:
 	if state == "play":
@@ -1413,6 +1414,7 @@ func beam_between(n: MeshInstance3D, a: Vector3, b: Vector3, r: float) -> void:
 
 # ======================= Treffer / Abschüsse =======================
 func hit_enemy(e: Dictionary, dmg: float, at: Vector3) -> void:
+	hit_t = 0.15
 	if not e.alive or e.invul:
 		sparks(at, Color(0.6, 0.9, 1.0), 4)
 		return
@@ -1573,7 +1575,7 @@ func _burst(pos: Vector3, base: Vector3, n: int, size: float, cols: Array, sz: V
 	m.disable_fog = true
 	m.albedo_texture = M.assets.tex("glowTex")
 	if add:
-		m.albedo_color = Color(2.6, 2.6, 2.6)
+		m.albedo_color = Color(1.5, 1.5, 1.5)
 	q.material = m
 	p.mesh = q
 	p.amount = maxi(2, n)
@@ -1681,7 +1683,7 @@ func _update_fx(dt: float) -> void:
 				var ci := minf(3.999, k * 4.0)
 				var i0 := int(ci)
 				var c: Color = (FCR[i0] as Color).lerp(FCR[i0 + 1], ci - i0)
-				(n.material_override as StandardMaterial3D).albedo_color = Color(c.r * 2.8, c.g * 2.8, c.b * 2.8, minf(1.0, (1.0 - k) * 1.6))
+				(n.material_override as StandardMaterial3D).albedo_color = Color(c.r * 1.8, c.g * 1.8, c.b * 1.8, minf(1.0, (1.0 - k) * 1.5))
 			"flash":
 				n.global_position += f.v * dt
 				n.scale = Vector3.ONE * lerpf(f.s0, f.s1, k)
@@ -2022,7 +2024,7 @@ var _pb_mats := {}
 func _spawn_pbullet(from: Vector3, d: Vector3, col: Color, dmg: float, big: float) -> void:
 	var key := col.to_html()
 	if not _pb_mats.has(key):
-		_pb_mats[key] = bm(Color(col.r * 0.6 + 0.4, col.g * 0.6 + 0.4, col.b * 0.6 + 0.4) * 2.2, 6.0)
+		_pb_mats[key] = bm(Color(col.r * 0.6 + 0.4, col.g * 0.6 + 0.4, col.b * 0.6 + 0.4) * 1.4, 4.0)
 	var n := Node3D.new()
 	var core := mk("pbullet", _pb_mats[key], big * 1.3, big * 1.3, 1.0)
 	n.add_child(core)
