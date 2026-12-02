@@ -384,6 +384,8 @@ func introduce(key: String, label: String) -> void:
 
 # ======================= Gegner-Modelle =======================
 func make_fighter(acc: Material) -> Node3D:
+	if M.assets.has_model("fighter_red"):
+		return M.assets.model("fighter_green" if acc == mats.fGreen else "fighter_red")
 	var g := Node3D.new()
 	var green: bool = acc == mats.fGreen
 	g.add_child(mk("octa", mats.eHull, 0.9, 0.62, 1.6))
@@ -406,6 +408,8 @@ func make_fighter(acc: Material) -> Node3D:
 	return g
 
 func make_interceptor() -> Node3D:
+	if M.assets.has_model("interceptor"):
+		return M.assets.model("interceptor")
 	var g := Node3D.new()
 	g.add_child(mk("cone4", mats.iHull, 0.9, 3, 0.9, 0, 0, 0, PI / 2))
 	g.add_child(mk("box", mats.eDark, 0.5, 0.5, 1.2, 0, 0, -1.1))
@@ -420,6 +424,8 @@ func make_interceptor() -> Node3D:
 	return g
 
 func make_heavy() -> Node3D:
+	if M.assets.has_model("heavy"):
+		return M.assets.model("heavy")
 	var g := Node3D.new()
 	g.add_child(mk("dodec", mats.hHull, 2.1, 2.1, 2.1))
 	var r := mk("ring", mats.hGlow, 3.2, 3.2, 3.2)
@@ -437,6 +443,8 @@ func make_heavy() -> Node3D:
 	return g
 
 func make_bomber() -> Node3D:
+	if M.assets.has_model("bomber"):
+		return M.assets.model("bomber")
 	var g := Node3D.new()
 	g.add_child(mk("box", mats.eHull, 4.4, 1.2, 3.4))
 	g.add_child(mk("box", mats.eDark, 2.4, 0.9, 2.6, 0, 0.8, -0.3))
@@ -453,6 +461,8 @@ func make_bomber() -> Node3D:
 	return g
 
 func make_sniper() -> Node3D:
+	if M.assets.has_model("sniper"):
+		return M.assets.model("sniper")
 	var g := Node3D.new()
 	g.add_child(mk("box", mats.eHull, 0.9, 0.7, 5))
 	g.add_child(mk("cyl", mats.eDark, 0.22, 4.2, 0.22, 0, 0, 4.4, PI / 2))
@@ -465,6 +475,8 @@ func make_sniper() -> Node3D:
 	return g
 
 func make_drone() -> Node3D:
+	if M.assets.has_model("drone"):
+		return M.assets.model("drone")
 	var g := Node3D.new()
 	g.add_child(mk("octa", mats.eHull, 0.7, 0.45, 0.9))
 	g.add_child(mk("box", mats.eDark, 1.8, 0.08, 0.4))
@@ -474,6 +486,8 @@ func make_drone() -> Node3D:
 	return g
 
 func make_brander() -> Node3D:
+	if M.assets.has_model("brander"):
+		return M.assets.model("brander")
 	var g := Node3D.new()
 	g.add_child(mk("octa", mats.eDark, 1, 1, 1.7))
 	for d in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
@@ -489,6 +503,8 @@ func make_brander() -> Node3D:
 	return g
 
 func make_shieldship() -> Node3D:
+	if M.assets.has_model("shieldship"):
+		return M.assets.model("shieldship")
 	var g := Node3D.new()
 	var c := CylinderMesh.new()
 	c.top_radius = 1.8
@@ -515,6 +531,11 @@ func make_shieldship() -> Node3D:
 	return g
 
 func make_spinner() -> Node3D:
+	if M.assets.has_model("spinner"):
+		var sg: Node3D = M.assets.model("spinner")
+		var sp: Array = M.assets.spin_nodes(sg)
+		sg.set_meta("disc", sp[0] if sp.size() > 0 else sg)
+		return sg
 	var g := Node3D.new()
 	var d := Node3D.new()
 	d.add_child(mk("cyl", mats.eHull, 3.8, 0.6, 3.8, 0, 0, 0, PI / 2))
@@ -529,6 +550,12 @@ func make_spinner() -> Node3D:
 	return g
 
 func make_mine() -> Node3D:
+	if M.assets.has_model("mine"):
+		var mg: Node3D = M.assets.model("mine")
+		var gl: Array = M.assets.glow_nodes(mg)
+		if gl.size() > 0:
+			mg.set_meta("light", gl[0])
+		return mg
 	var g := Node3D.new()
 	g.add_child(mk("sphere", mats.mine, 0.9, 0.9, 0.9))
 	for v in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.FORWARD, Vector3.BACK]:
@@ -543,6 +570,8 @@ func make_mine() -> Node3D:
 	return g
 
 func make_hmis() -> Node3D:
+	if M.assets.has_model("hmis"):
+		return M.assets.model("hmis")
 	var g := Node3D.new()
 	g.add_child(mk("cyl", mats.missile, 0.3, 1.4, 0.3, 0, 0, 0, PI / 2))
 	g.add_child(mk("cone", mats.eRed, 0.3, 0.5, 0.3, 0, 0, 0.9, PI / 2))

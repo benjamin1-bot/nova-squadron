@@ -76,6 +76,18 @@ func _rock_mi(mat: Material, sc: Vector3, pos := Vector3.ZERO) -> MeshInstance3D
 
 # ---------- Rumpf ----------
 func boss_hull(def: Dictionary) -> Node3D:
+	var bi: int = BOSSES.find(def)
+	if bi >= 0 and M.assets.has_model("boss%d" % bi):
+		var bg: Node3D = M.assets.model("boss%d" % bi)
+		var sp: Array = []
+		for n in M.assets.spin_nodes(bg):
+			var q := String(n.name).split("_")
+			sp.append([n, q[1], float(q[2]) / 1000.0, float(q[3]) / 1000.0 if q.size() > 3 else 0.0])
+		bg.set_meta("spin", sp)
+		var wn: Array = M.assets.worm_nodes(bg)
+		if wn.size() > 0:
+			bg.set_meta("worm", wn)
+		return bg
 	var g := Node3D.new()
 	var hm := pbr(def.hull, 0.55, 0.45)
 	var dm: Material = mats.bossDark

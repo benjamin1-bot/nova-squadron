@@ -195,6 +195,9 @@ func spawn_spikes(sv: float) -> void:
 		add_obst(s2, x, (gy + top) / 2, 2.9, (top - gy) / 2, 2.6)
 
 func spawn_pillar(sv: float, arch: bool) -> void:
+	if M.W.planet and M.world != null:
+		M.world.spawn_pillar(sv, arch)
+		return
 	var gy := ground_y(0, sv)
 	if not arch:
 		var x := rand(-BX * 0.65, BX * 0.65)

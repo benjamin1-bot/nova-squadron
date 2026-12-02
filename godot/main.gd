@@ -3,8 +3,8 @@ extends Node3D
 ## Bahn-Shooter: Flug entlang einer prozeduralen Bahn, Asteroidengürtel, Tunnel durch Riesen-Asteroiden,
 ## Gegner, Schüsse, HUD, Touch/Tastatur/Controller und ein automatischer Testpilot (--autotest).
 
-const BX := 15.0
-const BY := 10.0
+const BX := 22.0
+const BY := 13.0
 const STEP := 4.0
 const BULLET_SPEED := 170.0
 
@@ -145,7 +145,7 @@ var crystal_mat: StandardMaterial3D
 var crystal_mesh: CylinderMesh
 var mush_stem: StandardMaterial3D
 var mush_cap: StandardMaterial3D
-const GY := -18.0
+const GY := -21.0
 var ground_mat: StandardMaterial3D
 var mount_mat: StandardMaterial3D
 var liquid_mat: StandardMaterial3D
@@ -201,6 +201,8 @@ var noise := FastNoiseLite.new()
 
 # --- Materialien / Meshes ---
 var outline_mat: ShaderMaterial
+var assets: Node
+var world: Node
 var rock_mat: StandardMaterial3D
 var tunnel_mat: StandardMaterial3D
 var ship_mat: StandardMaterial3D
@@ -264,7 +266,13 @@ func _ready() -> void:
 		log_at("Autotest gestartet. Renderer: " + str(ProjectSettings.get_setting("rendering/renderer/rendering_method")))
 	_extend_rail(800.0)
 	_make_materials()
+	assets = load("res://assets.gd").new()
+	add_child(assets)
+	assets.setup(self)
 	_make_environment()
+	world = load("res://world.gd").new()
+	add_child(world)
+	world.setup(self)
 	_make_ship()
 	_make_hud()
 	var sv := get_save()
@@ -755,10 +763,36 @@ func build_ship_model(accent: Color) -> Node3D:
 		g.add_child(_mi(gun, dark, Vector3(sx * 1.88, -0.2, -0.1), Vector3.ONE, Vector3(PI / 2, 0, 0)))
 	return g
 
+var ship_flames: Array = []
+var ship_shield: MeshInstance3D
+var ship_glows: Array = []
+func _find_ship_parts(n: Node) -> void:
+	for c in n.get_children():
+		_find_ship_parts(c)
+	if String(n.name).begins_with("GLOW_") and (String(n.name).begins_with("GLOW_ff3040") or String(n.name).begins_with("GLOW_40ff70")):
+		ship_glows.append(n)
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var sm := mi.mesh.surface_get_material(i)
+			var nm := sm.resource_name if sm != null else ""
+			if nm == "M.flameC":
+				ship_flames.append(mi)
+			elif nm == "M.shield":
+				var shm: StandardMaterial3D = assets.build(assets.info["M.shield"], false)
+				shm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				mi.set_surface_override_material(0, shm)
+				ship_shield = mi
+				mi.visible = false
+
 func _make_ship() -> void:
-	ship = build_ship_model(Color(1.0, 0.45, 0.12))
+	ship = Node3D.new()
+	var sm: Node3D = assets.model("ship")
+	ship.add_child(sm)
+	ship_flames = []
+	ship_shield = null
+	_find_ship_parts(sm)
 	add_child(ship)
-	ship.scale = Vector3.ONE * 0.85
 	headlight = SpotLight3D.new()
 	headlight.spot_range = 70.0
 	headlight.spot_angle = 28.0
@@ -917,6 +951,30 @@ func _update_ship(dt: float) -> void:
 		ship.rotate_object_local(Vector3.FORWARD, game.roll_dir * (k * k * (3.0 - 2.0 * k)) * TAU)
 	shield_fx = maxf(0.0, shield_fx - dt * 2.5)
 	dmg_fx = maxf(0.0, dmg_fx - dt * 2.0)
+	_ship_fx(dt)
+
+var _fx_t := 0.0
+## wie shipFx der HTML-Version: flackernde Flammen, Schildblase, blinkende Positionslichter
+func _ship_fx(dt: float) -> void:
+	_fx_t += dt
+	var boost: bool = game != null and float(game.od) > 0.0
+	var fl := 1.9 if boost else 1.0
+	for f in ship_flames:
+		var mi := f as MeshInstance3D
+		if not mi.has_meta("z0"):
+			mi.set_meta("z0", mi.scale.z)
+		mi.scale.z = float(mi.get_meta("z0")) * fl * randf_range(0.85, 1.15)
+	if ship_shield != null and game != null:
+		var bub: float = float(game.bubble)
+		var op := maxf(shield_fx * 0.45 + (0.12 if game.roll_t > 0.0 else 0.0), (0.05 if bub < 2.0 and sin(_fx_t * 20.0) < 0.0 else 0.14 + 0.05 * sin(_fx_t * 6.0)) if bub > 0.0 else 0.0)
+		ship_shield.visible = op > 0.01
+		if ship_shield.visible:
+			var sm := ship_shield.get_surface_override_material(0) as StandardMaterial3D
+			if sm != null:
+				sm.albedo_color.a = op
+	var blink := fmod(_fx_t, 1.2) < 0.12
+	for g in ship_glows:
+		(g as Node3D).visible = blink
 
 func damage(d: float) -> void:
 	game.damage_player(d, true)
@@ -955,7 +1013,8 @@ func _spawn_world() -> void:
 		if not _near_tunnel(next_derelict_s, 150.0):
 			wrecks.spawn_derelict(next_derelict_s)
 		next_derelict_s += rng.randf_range(260.0, 420.0) if W.has("wrecks") else rng.randf_range(900.0, 1500.0)
-	if W.planet:
+	world.update(0.0)
+	if false:
 		while next_chunk_s < s + 720.0:
 			_add_chunk(next_chunk_s)
 			next_chunk_s += CHUNK
@@ -974,9 +1033,10 @@ func _spawn_world() -> void:
 		if not _in_tunnel(sv).is_empty():
 			continue
 		if W.planet:
-			_add_ground_rock(sv)
 			continue
 		var inside := rng.randf() < 0.12
+		if not inside:
+			continue
 		var x := 0.0
 		var y := 0.0
 		var r := 0.0
@@ -1295,6 +1355,8 @@ func _tunnel_sink(sv: float) -> float:
 	return k
 
 func ground_h(x: float, sv: float) -> float:
+	if world != null and world.sf != null:
+		return world.ground_h(x, sv)
 	if W.has("city"):
 		return 0.0
 	var ax := absf(x)
@@ -2015,16 +2077,27 @@ func _explode(pos: Vector3, col: Color, size: float) -> void:
 	p.emitting = true
 	get_tree().create_timer(1.2).timeout.connect(p.queue_free)
 
+var cam_s := Vector3(0, 2.1, 0)  # x, y, bank
+## Kamera wie updateCamera der HTML-Version
 func _update_camera(dt: float) -> void:
-	var tr := frame(s - 12.5)
-	var target := tr.origin + tr.basis.x * ship_x * 0.85 + tr.basis.y * (ship_y * 0.85 + 2.2)
-	cam.global_position = cam.global_position.lerp(target, minf(1.0, dt * 8.0)) if t_game > 0.2 else target
-	var look := l2w(s + 25.0, ship_x * 0.6, ship_y * 0.6)
+	var k := minf(1.0, dt * 3.5)
+	cam_s.x += (ship_x * 0.6 - cam_s.x) * k
+	cam_s.y += (ship_y * 0.6 + 2.1 - cam_s.y) * k
+	var fa := frame(s + 20.0)
+	var fb := frame(s + 24.0)
+	var turn := fa.basis.z.cross(fb.basis.z).dot(fa.basis.y) / 4.0
+	cam_s.z += (clampf(-turn * 70.0, -0.45, 0.45) - cam_s.z) * minf(1.0, dt * 3.0)
+	var tr := frame(s - 12.2)
+	cam.global_position = tr.origin + tr.basis.x * cam_s.x * 1.08 + tr.basis.y * (cam_s.y * 1.08 + 0.6)
+	var look := l2w(s + 40.0, ship_x * 0.6 * 0.7, ship_y * 0.45)
 	cam.look_at(look, tr.basis.y)
 	var sh: float = game.trauma * game.trauma
 	if sh > 0.0:
 		cam.global_position += tr.basis.y * rng.randf_range(-1, 1) * sh * 0.7
-		cam.rotate_object_local(Vector3.FORWARD, rng.randf_range(-1, 1) * sh * 0.03)
+	cam.rotate_object_local(Vector3.FORWARD, cam_s.z - ship_vx * 0.0015 + rng.randf_range(-1, 1) * sh * 0.03)
+	var asp := get_viewport().get_visible_rect().size.aspect()
+	var base_fov := 84.0 if asp < 1.0 else (63.0 if asp > 1.9 else (67.0 if asp > 1.45 else 71.0))
+	cam.fov = base_fov + minf(26.0, maxf(0.0, speed - 46.0) * 0.15)
 
 func _update_hud(dt: float) -> void:
 	hud_score.text = "%08d" % game.score
