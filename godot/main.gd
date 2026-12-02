@@ -983,7 +983,7 @@ func _input_vec() -> Vector2:
 func _process(delta: float) -> void:
 	var dt := minf(delta, 1.0 / 20.0)
 	if autotest:
-		dt = 1.0 / 20.0
+		dt = 1.0 / 10.0 if has_meta("quick") else 1.0 / 20.0
 	t_game += dt
 	s += speed * dt
 	_extend_rail(s + 700.0)
@@ -2246,7 +2246,8 @@ func log_at(t: String) -> void:
 func _autotest_step(dt: float) -> void:
 	at_frames += 1
 	if has_meta("quick"):
-		if t_game > 7.0 and not has_meta("q_done"):
+		next_tunnel_s = maxf(next_tunnel_s, s + 2000.0)
+		if t_game > (11.0 if has_meta("force_boss") else 5.0) and not has_meta("q_done"):
 			set_meta("q_done", true)
 			await _screenshot("vergleich")
 			get_tree().quit()
