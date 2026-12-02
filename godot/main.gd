@@ -389,7 +389,7 @@ func _ready() -> void:
 	else:
 		audio.play_music("play")
 	if autotest:
-		next_tunnel_s = 260.0
+		next_tunnel_s = 6000.0 if has_meta("quick") else 260.0
 	if autotest:
 		log_at("Welt: " + W.name)
 
