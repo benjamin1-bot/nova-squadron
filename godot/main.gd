@@ -202,6 +202,7 @@ var noise := FastNoiseLite.new()
 # --- Materialien / Meshes ---
 var outline_mat: ShaderMaterial
 var assets: Node
+var aim := Vector2.ZERO
 var world: Node
 var rock_mat: StandardMaterial3D
 var tunnel_mat: StandardMaterial3D
@@ -841,6 +842,12 @@ func _make_hud() -> void:
 			get_tree().paused = true
 			menu.show_pause())
 	cl.add_child(wb)
+	# neues HUD im HTML-Design (hud.gd) ersetzt diese Anzeigen
+	wb.visible = false
+	hud_score.visible = false
+	hud_hull.visible = false
+	hud_shield.visible = false
+	hud_info.visible = autotest
 	hud_layer = cl
 	hud_msg = Label.new()
 	hud_msg.add_theme_font_size_override("font_size", 34)
@@ -1014,8 +1021,13 @@ func _spawn_world() -> void:
 		next_tunnel_s = maxf(next_tunnel_s, s + 900.0)
 	if next_tunnel_s < s + 900.0:
 		var tl := rng.randf_range(220.0, 320.0)
+		var gap := rng.randf_range(900.0, 1400.0)
+		var ht = world.HW.get("tunnel") if world != null else null
+		if ht is Dictionary:
+			tl = rng.randf_range(float(ht.len[0]), float(ht.len[1])) * 1.4
+			gap = rng.randf_range(float(ht.every[0]), float(ht.every[1]))
 		_add_tunnel(next_tunnel_s, tl)
-		next_tunnel_s += tl + rng.randf_range(900.0, 1400.0)
+		next_tunnel_s += tl + gap
 	if not W.planet and not W.has("station") and next_derelict_s < s + 700.0:
 		if not _near_tunnel(next_derelict_s, 150.0):
 			wrecks.spawn_derelict(next_derelict_s)
@@ -1163,6 +1175,10 @@ func _add_tunnel(s0: float, tl: float) -> void:
 		return
 	if W.has("city"):
 		_add_city_tunnel(s0, tl)
+		return
+	if world != null and world.TUN.size() > 0:
+		world.spawn_tunnel(s0, tl)
+		tunnels.append({"s0": s0, "s1": s0 + tl, "nodes": [], "told": false, "key": world.tunnel_key()})
 		return
 	var s1 := s0 + tl
 	var SEG := 40

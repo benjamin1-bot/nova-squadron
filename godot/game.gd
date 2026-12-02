@@ -214,6 +214,15 @@ func _make_assets() -> void:
 	var q := QuadMesh.new()
 	q.size = Vector2(1, 1)
 	shapes.quad = q
+	var tst := SurfaceTool.new()
+	tst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tst.set_smooth_group(-1)
+	var tv := [Vector3(1, 1, 1), Vector3(-1, -1, 1), Vector3(-1, 1, -1), Vector3(1, -1, -1)]
+	for f in [[2, 1, 0], [0, 3, 2], [1, 3, 0], [2, 3, 1]]:
+		for vi in f:
+			tst.add_vertex(tv[vi] * 0.58)
+	tst.generate_normals()
+	shapes.tetra = tst.commit()
 	# Leucht-Textur (radial) und Ring-Textur
 	var g := Gradient.new()
 	g.set_color(0, Color(1, 1, 1, 1))
@@ -372,6 +381,19 @@ func _make_hud() -> void:
 	b_mis = _btn("RAKETEN", Vector2(1080, 600), Vector2(180, 90), fire_missiles)
 	b_nuke = _btn("☢", Vector2(1150, 500), Vector2(110, 80), fire_nuke)
 	b_roll = _btn("ROLLE", Vector2(900, 620), Vector2(160, 70), do_roll)
+	for b in [b_mis, b_nuke, b_roll]:
+		b.visible = false
+	l_wave.visible = false
+	l_mult.visible = false
+	hud2 = load("res://hud.gd").new()
+	hud.add_child(hud2)
+	hud2.setup(M, self)
+
+var hud2: Control
+func pause_game() -> void:
+	if state == "play":
+		get_tree().paused = true
+		M.menu.show_pause()
 
 func banner(a: String, b := "", _big := false) -> void:
 	l_banner.text = a
@@ -1429,34 +1451,154 @@ func add_score(n: int) -> void:
 	score += n
 
 # ======================= Effekte (ARC-Stil) =======================
-func boom(pos: Vector3, size: float) -> void:
+const EXCOL := [Color("#fff0c8"), Color("#ffd890"), Color("#ffc14a"), Color("#ff8a2a"), Color("#ff4a2a")]
+const FCR := [Color(1, 1, 0.92), Color(1, 0.85, 0.45), Color(1, 0.5, 0.12), Color(0.75, 0.18, 0.04), Color(0.18, 0.06, 0.03)]
+var _fire_quad: QuadMesh
+var _ex_lights: Array = []
+var _ex_li := 0
+
+func _fire_mat() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.disable_fog = true
+	m.albedo_texture = M.assets.tex("fireTex")
+	return m
+
+## Explosion wie explosion() der HTML-Version: Feuerbälle mit Farbverlauf, Funken, Blitz, Rauch, Trümmer mit Glut, Druckwelle ab Größe 1.2, Lichtblitz
+func boom(pos: Vector3, size: float, inh := 0.8) -> void:
 	M.audio.sfx("boom_big" if size > 2.2 else "boom", -6.0 + minf(size, 3.0) * 1.5, 0.12, 0.04)
-	# Feuerball aus mehreren Leuchtkugeln
-	for i in 5:
-		var gl := glow(Color(1.0, 0.55 + rng.randf() * 0.3, 0.2), 1.0, 0.95)
-		M.add_child(gl)
-		gl.global_position = pos + Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)) * size * 0.8
-		fxs.append({"n": gl, "t": 0.0, "life": rand(0.45, 0.75), "k": "ball", "s0": size * 2.0, "s1": size * rand(6, 9)})
-	var core := glow(Color(1, 1, 1), size * 5, 1.0)
-	M.add_child(core)
-	core.global_position = pos
-	fxs.append({"n": core, "t": 0.0, "life": 0.18, "k": "ball", "s0": size * 5, "s1": size * 9})
-	# Druckwelle
-	var ring := MeshInstance3D.new()
-	ring.mesh = shapes.quad
-	ring.material_override = glow_mat(Color(1.0, 0.7, 0.4), 0.9, true)
-	M.add_child(ring)
-	ring.global_position = pos
-	fxs.append({"n": ring, "t": 0.0, "life": 0.5, "k": "ring", "s0": size * 2, "s1": size * 16})
-	# Trümmer
-	for i in int(4 + size * 4):
-		var d := mk("box", mats.eDark, rand(0.2, 0.6) * size, rand(0.1, 0.3) * size, rand(0.2, 0.7) * size)
+	var tr: Transform3D = M.frame(M.s)
+	var fw: Vector3 = -tr.basis.z
+	var base: Vector3 = fw * M.speed * inh
+	if _fire_quad == null:
+		_fire_quad = QuadMesh.new()
+	if size >= 0.9:
+		_ex_flash(pos, size)
+	var nf := roundi(4 + size * 3)
+	for i in nf:
+		var sp := MeshInstance3D.new()
+		sp.mesh = _fire_quad
+		sp.material_override = _fire_mat()
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sp.visible = false
+		M.add_child(sp)
+		var p0 := pos + (tr.basis.x * rand(-1, 1) + tr.basis.y * rand(-1, 1)) * size * 1.3 + fw * rand(-1, 1) * size
+		var v: Vector3 = base + (tr.basis.x * rand(-2, 2) + tr.basis.y * rand(-1, 3) + fw * rand(-2, 2)) * size
+		var fs := size * (rand(0.6, 1.0) if i > 0 else 1.2)
+		fxs.append({"n": sp, "t": -(rand(0, 0.18) if i > 0 else 0.0), "life": rand(0.55, 0.85) * (0.8 + fs * 0.15), "k": "fire", "p": p0, "v": v, "s": fs * rand(2.2, 3.4), "rs": rand(-1.5, 1.5)})
+	# Funken
+	var np := int(24 + 28 * size)
+	_burst(pos, base, np, size, EXCOL, Vector2(0.6, 1.5) * size, Vector2(0.35, 0.9), Vector2(3, 15) * size, 2.2, true)
+	# Blitz im Kern
+	for fl in [[Color("#ffd8a0"), minf(3.0 * size, 8.0), 0.16], [Color("#ff8a30"), minf(3.2 * size, 9.0), 0.4]]:
+		var g := glow(fl[0], fl[1], 1.0)
+		M.add_child(g)
+		g.global_position = pos
+		fxs.append({"n": g, "t": 0.0, "life": fl[2], "k": "flash", "v": base, "s0": fl[1], "s1": fl[1] * 3.0})
+	# Rauch
+	for i in int(6 + 6 * size):
+		var sm := glow(Color(0.2, 0.18, 0.17), 1.0, 0.5)
+		sm.material_override = glow_smoke_mat()
+		M.add_child(sm)
+		sm.global_position = pos + Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)) * size
+		var ss := rand(1.4, 2.6) * size
+		var sv: Vector3 = base + (tr.basis.x * rand(-3, 3) + tr.basis.y * rand(-1, 4) + fw * rand(-3, 3)) * size
+		fxs.append({"n": sm, "t": 0.0, "life": rand(1.0, 1.8), "k": "smoke", "v": sv, "drag": 1.2, "s0": ss, "s1": ss * 3.4})
+	# Trümmer mit Glut
+	for i in int(4 + 5 * size):
+		var d := mk("tetra", M.assets.mat("M.wreckDark"), 1, 1, 1)
+		var cs := rand(0.15, 0.5) * size
+		d.scale = Vector3.ONE * cs
 		M.add_child(d)
 		d.global_position = pos
-		var v := Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalized() * rand(8, 22) * sqrt(size)
-		fxs.append({"n": d, "t": 0.0, "life": rand(0.8, 1.4), "k": "deb", "v": v, "spin": Vector3(rand(-8, 8), rand(-8, 8), rand(-8, 8))})
-	sparks(pos, Color(1.0, 0.8, 0.4), int(10 + size * 8))
-	trauma = minf(1, trauma + 0.08 * size)
+		var u := rand(-1, 1)
+		var th := rand(0, TAU)
+		var sq := sqrt(1 - u * u)
+		var spd := rand(6, 22) * sqrt(size)
+		var v := tr.basis.x * sq * cos(th) * spd + tr.basis.y * u * spd + fw * sq * sin(th) * spd
+		fxs.append({"n": d, "t": 0.0, "life": rand(1.0, 2.2), "k": "deb", "v": v, "b": base, "spin": Vector3(rand(-9, 9), rand(-9, 9), rand(-9, 9)), "cs": cs, "fire": rng.randf() < 0.45, "et": 0.0})
+	if size >= 1.2:
+		var ring := MeshInstance3D.new()
+		ring.mesh = shapes.quad
+		ring.material_override = glow_mat(Color(1.0, 0.78, 0.56), 0.9, true)
+		M.add_child(ring)
+		ring.global_position = pos
+		fxs.append({"n": ring, "t": 0.0, "life": 0.55, "k": "ring", "v": base, "s0": 1.0, "s1": 1.0 + 14.0 * size})
+	var dist: float = pos.distance_to(w_of(M.ship_x, M.ship_y, 0))
+	if dist < 120.0:
+		trauma = minf(1, trauma + 0.25 * size * (1.0 - dist / 120.0))
+
+func _ex_flash(pos: Vector3, size: float) -> void:
+	if _ex_lights.is_empty():
+		for i in 2:
+			var l := OmniLight3D.new()
+			l.light_color = Color("#ff9040")
+			l.omni_range = 70.0
+			l.omni_attenuation = 1.6
+			l.light_energy = 0.0
+			M.add_child(l)
+			_ex_lights.append(l)
+	var l: OmniLight3D = _ex_lights[_ex_li % 2]
+	_ex_li += 1
+	l.global_position = pos
+	l.light_energy = minf(6.0, 2.5 * size) * 1.4
+
+## Funkenwolke mit geerbter Geschwindigkeit (CPU-Partikel, lokale Koordinaten, Emitter fliegt mit)
+func _burst(pos: Vector3, base: Vector3, n: int, size: float, cols: Array, sz: Vector2, life: Vector2, spd: Vector2, drag: float, add: bool) -> void:
+	var p := CPUParticles3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if add:
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.disable_fog = true
+	m.albedo_texture = M.assets.tex("glowTex")
+	q.material = m
+	p.mesh = q
+	p.amount = maxi(2, n)
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.lifetime = life.y
+	p.lifetime_randomness = 1.0 - life.x / life.y
+	p.local_coords = true
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 180.0
+	p.initial_velocity_min = spd.x
+	p.initial_velocity_max = spd.y
+	p.damping_min = drag * spd.y * 0.35
+	p.damping_max = drag * spd.y * 0.5
+	p.gravity = Vector3.ZERO
+	p.scale_amount_min = sz.x
+	p.scale_amount_max = sz.y
+	var sc := Curve.new()
+	sc.add_point(Vector2(0, 1))
+	sc.add_point(Vector2(1, 0.35))
+	p.scale_amount_curve = sc
+	var gr := Gradient.new()
+	gr.set_color(0, Color(1, 1, 1, 1))
+	gr.set_color(1, Color(1, 1, 1, 0))
+	p.color_ramp = gr
+	var gi := Gradient.new()
+	gi.remove_point(1)
+	for i in cols.size():
+		if i == 0:
+			gi.set_color(0, cols[0])
+		else:
+			gi.add_point(float(i) / (cols.size() - 1), cols[i])
+	gi.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	p.color_initial_ramp = gi
+	M.add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	fxs.append({"n": p, "t": 0.0, "life": life.y + 0.2, "k": "mover", "v": base})
 
 func sparks(pos: Vector3, col: Color, n: int) -> void:
 	var p := CPUParticles3D.new()
@@ -1502,6 +1644,9 @@ func glow_smoke_mat() -> StandardMaterial3D:
 	return _smoke_mat
 
 func _update_fx(dt: float) -> void:
+	for l in _ex_lights:
+		if l.light_energy > 0.0:
+			l.light_energy = maxf(0.0, l.light_energy - dt * l.light_energy * 4.0 - dt * 0.5)
 	for i in range(fxs.size() - 1, -1, -1):
 		var f: Dictionary = fxs[i]
 		f.t += dt
@@ -1511,18 +1656,57 @@ func _update_fx(dt: float) -> void:
 			n.queue_free()
 			fxs.remove_at(i)
 			continue
+		if f.t < 0.0:
+			continue
 		match f.k:
-			"ball", "smoke":
+			"fire":
+				n.visible = true
+				f.p += f.v * dt
+				n.global_position = f.p
+				n.scale = Vector3.ONE * f.s * (0.35 + 1.1 * pow(k, 0.45))
+				n.rotate_object_local(Vector3.BACK, f.rs * dt)
+				var ci := minf(3.999, k * 4.0)
+				var i0 := int(ci)
+				var c: Color = (FCR[i0] as Color).lerp(FCR[i0 + 1], ci - i0)
+				(n.material_override as StandardMaterial3D).albedo_color = Color(c.r * 1.6, c.g * 1.6, c.b * 1.6, minf(1.0, (1.0 - k) * 1.6))
+			"flash":
+				n.global_position += f.v * dt
+				n.scale = Vector3.ONE * lerpf(f.s0, f.s1, k)
+				n.transparency = k
+			"mover":
+				n.global_position += f.v * dt
+			"smoke":
+				if f.has("v"):
+					f.v *= maxf(0.0, 1.0 - f.drag * dt)
+					n.global_position += f.v * dt
+				n.scale = Vector3.ONE * lerpf(f.s0, f.s1, k)
+				n.transparency = 0.3 + 0.7 * k
+			"ball":
 				n.scale = Vector3.ONE * lerpf(f.s0, f.s1, 1.0 - pow(1.0 - k, 2.0))
 				n.transparency = k
 			"ring":
+				if f.has("v"):
+					n.global_position += f.v * dt
 				n.scale = Vector3.ONE * lerpf(f.s0, f.s1, k)
-				n.transparency = k
+				n.transparency = 0.1 + 0.9 * k
 			"deb":
-				n.global_position += f.v * dt
+				if f.has("b"):
+					f.v *= maxf(0.0, 1.0 - 0.5 * dt)
+					n.global_position += (f.v + f.b) * dt
+					n.scale = Vector3.ONE * f.cs * minf(1.0, (1.0 - k) * 2.5)
+					if f.fire and k < 0.85:
+						f.et -= dt
+						if f.et <= 0.0:
+							f.et = 0.05
+							var e := glow([Color("#ffa040"), Color("#ff6a20"), Color("#ffe0a0")][rng.randi() % 3], rand(0.5, 1.0), 0.9)
+							M.add_child(e)
+							e.global_position = n.global_position
+							fxs.append({"n": e, "t": 0.0, "life": 0.3, "k": "flash", "v": f.b, "s0": e.scale.x, "s1": e.scale.x * 0.3})
+				else:
+					n.global_position += f.v * dt
+					if k > 0.7:
+						n.scale *= 0.92
 				n.rotation += f.spin * dt
-				if k > 0.7:
-					n.scale *= 0.92
 
 # ======================= Power-ups =======================
 const PU := {
@@ -1839,7 +2023,7 @@ func _fire(dt: float) -> void:
 		var o: float = sh[0]
 		var a: float = sh[1]
 		var from := w_of(M.ship_x + o, M.ship_y, -1.4)
-		var d: Vector3 = fwd
+		var d: Vector3 = (fwd + tr.basis.x * M.aim.x * 0.32 + tr.basis.y * M.aim.y * 0.26).normalized()
 		if aim_pt != null and (aim_pt - from).dot(fwd) > 0:
 			d = (aim_pt - from).normalized()
 		if a != 0.0:

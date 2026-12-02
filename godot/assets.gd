@@ -204,7 +204,7 @@ func glow(col: Color, size: float, op := 1.0, ring := false) -> MeshInstance3D:
 		m.disable_fog = true
 		m.no_depth_test = false
 		m.albedo_texture = tex("ringTex" if ring else "glowTex")
-		m.albedo_color = Color(col.r * 1.3, col.g * 1.3, col.b * 1.3, minf(1.0, op * 0.95))
+		m.albedo_color = Color(col.r * 1.05, col.g * 1.05, col.b * 1.05, minf(1.0, op * 0.95))
 		glow_mats[k] = m
 	var mi := MeshInstance3D.new()
 	mi.mesh = glow_quad

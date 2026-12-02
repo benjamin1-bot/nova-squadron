@@ -305,6 +305,7 @@ func in_tunnel(sv: float) -> bool:
 
 func update(_dt: float) -> void:
 	update_sky(_dt)
+	update_tunnel_hazards()
 	var ahead: float = M.s + 470.0
 	if sf != null:
 		while next_ground < ahead + 60.0:
@@ -814,3 +815,367 @@ func update_sky(dt: float) -> void:
 	if weather_p != null:
 		var tr: Transform3D = M.frame(M.s + 30.0)
 		weather_p.global_position = tr.origin + tr.basis.y * (18.0 if weather == "regen" else 25.0)
+
+# ---------------- Höhlen/Tunnel wie spawnTunnel der HTML-Version ----------------
+var tun_mats := {}
+var tpillars: Array = []
+var spore_guns: Array = []
+
+func tunnel_key() -> String:
+	var t = HW.get("tunnel")
+	if t is Dictionary:
+		return str(t.key)
+	var gm := str(HW.get("gmat", ""))
+	if gm == "ice" or gm == "lava":
+		return gm
+	return "rock"
+
+func tunnel_mat(key: String) -> ShaderMaterial:
+	if tun_mats.has(key):
+		return tun_mats[key]
+	var st: Dictionary = TUN[key]
+	var m := ShaderMaterial.new()
+	m.shader = load("res://tunnel.gdshader")
+	m.set_shader_parameter("glow", float(st.glow) * 1.4)
+	m.set_shader_parameter("rough", 0.22 if st.get("gloss", false) else 0.8)
+	m.set_shader_parameter("metal", 0.3 if st.get("gloss", false) else 0.0)
+	m.set_shader_parameter("detail", M.assets.tex("T_rock_map"))
+	tun_mats[key] = m
+	return m
+
+func tunnel_r(a: float, s: float) -> float:
+	var ca := cos(a)
+	var sa := sin(a)
+	var r := vnoise(ca * 3.0 + 11.0, sa * 3.0, s * 0.07)
+	return 1.0 + (vnoise(ca * 1.6 + 5.0, sa * 1.6, s * 0.035) - 0.5) * 0.62 + (vnoise(ca * 5.0, sa * 5.0 + 3.0, s * 0.12) - 0.5) * 0.38 + (vnoise(ca * 10.0, sa * 10.0 + 7.0, s * 0.3) - 0.5) * 0.16 + ((r - 0.62) * -1.1 if r > 0.62 else 0.0)
+
+func inner_pt(a: float, s: float) -> Vector2:
+	var rr := maxf(0.84, tunnel_r(a, s))
+	return Vector2(cos(a) * (BX + 7.0) * rr, sin(a) * (BY + 6.0) * rr)
+
+func col_in_fn(key: String) -> Callable:
+	var st: Dictionary = TUN[key]
+	var c1 := col(st.c1)
+	var c2 := col(st.c2)
+	var c3 := col(st.c3)
+	var veins: bool = st.get("veins", false)
+	return func(x: float, y: float, s: float) -> Color:
+		var a := atan2(y / (BY + 6.0), x / (BX + 7.0))
+		var rr := maxf(0.84, tunnel_r(a, s))
+		var t := clampf((rr - 0.84) / 0.7, 0.0, 1.0)
+		var n := vnoise(cos(a) * 7.0, sin(a) * 7.0, s * 0.2)
+		var c := c1.lerp(c2, clampf(t * 0.8 + (n - 0.5) * 0.4, 0.0, 1.0))
+		if veins and vnoise(cos(a) * 4.0 + 9.0, sin(a) * 4.0, s * 0.07) > 0.66:
+			c = c3
+		elif not veins and n > 0.8:
+			c = c.lerp(c3, 0.7)
+		return c
+
+func spawn_tunnel_body(s0: float, ln: float, key: String) -> void:
+	var sd := rng.randf_range(0, 999)
+	var ci := col_in_fn(key)
+	var inner := func(a: float, s: float) -> Vector2: return inner_pt(a, s)
+	if sf != null:
+		var pal: Dictionary = MPAL[pal_key()]
+		var gy := -(BY + 8.0)
+		var Hb := rng.randf_range(62, 90)
+		var XS := rng.randf_range(1.55, 1.9)
+		var outer := func(a: float, s: float) -> Vector2:
+			var ca := cos(a)
+			var sa := sin(a)
+			var R := 62.0 * (1.0 + 0.22 * N2(ca * 2.0, sa * 2.0, s * 0.012, 1.0, sd))
+			var up := maxf(0.0, sa)
+			var H := Hb * (0.8 + 0.45 * (N2(s, 0, 0, 0.012, sd + 2.0) * 0.5 + 0.5))
+			var x := ca * R * XS
+			var y := (up * H * (1.0 + 0.38 * N2(ca * 3.5, s * 0.025, 0, 1.0, sd + 8.0)) + 12.0 * (1.0 - up)) if sa > 0.0 else sa * R * 0.7
+			var j := (N2(x, y, s, 0.05, sd + 3.0) * 14.0 + N2(x, y, s, 0.15, sd + 5.0) * 4.0) * (1.0 if sa > -0.2 else 0.3)
+			x += ca * j
+			y += maxf(0.0, sa) * j
+			return Vector2(x, maxf(y, gy - 12.0))
+		var co := func(x: float, y: float, s: float) -> Color:
+			return pal_col(pal, (y - gy) / (Hb * 1.15) + N2(x, y * 1.5, s, 0.03, sd + 7.0) * 0.18, N2(x, s, 0, 0.03, sd + 9.0), N2(x, y, s, 0.09, sd + 11.0))
+		bore_body({"s0": s0, "len": ln, "inner": inner, "outer": outer, "col_in": ci, "col_out": co, "mat": tunnel_mat(key), "sd": sd, "lip": 6.0})
+	else:
+		var st: Dictionary = TUN[key]
+		var c1 := col(st.c1)
+		var c2 := col(st.c2)
+		var c3 := col(st.c3)
+		var R0 := rng.randf_range(55, 72)
+		var outer := func(a: float, s: float) -> Vector2:
+			var ca := cos(a)
+			var sa := sin(a)
+			var e := minf(1.0, minf(s - s0, s0 + ln - s) / 34.0)
+			var tap := 0.55 + 0.45 * sin(maxf(0.0, e) * PI / 2.0)
+			var R := R0 * tap * (1.0 + N2(ca * 2.0, sa * 2.0, s * 0.02, 1.0, sd) * 0.26 + N2(ca * 6.0, sa * 6.0, s * 0.06, 1.0, sd + 4.0) * 0.08) * (0.85 + 0.15 * sin(clampf((s - s0) / ln, 0.0, 1.0) * PI))
+			return Vector2(ca * R, sa * R * 0.84)
+		var co := func(x: float, y: float, s: float) -> Color:
+			var n := N2(x, y, s, 0.05, sd + 9.0) * 0.5 + 0.5
+			var c := c2.lerp(c1, clampf(n * 1.4, 0.0, 1.0))
+			if n > 0.78:
+				c = c.lerp(c3, 0.35)
+			return c
+		bore_body({"s0": s0, "len": ln, "inner": inner, "outer": outer, "col_in": ci, "col_out": co, "mat": tunnel_mat(key), "sd": sd, "lip": 4.0})
+
+var crys_mesh: CylinderMesh
+func _crystal_mesh() -> CylinderMesh:
+	if crys_mesh == null:
+		crys_mesh = CylinderMesh.new()
+		crys_mesh.top_radius = 0.0
+		crys_mesh.bottom_radius = 0.5
+		crys_mesh.height = 1.0
+		crys_mesh.radial_segments = 5
+		crys_mesh.rings = 1
+	return crys_mesh
+
+func _place_wall(g: Node3D, s: float, x: float, y: float, a: float) -> void:
+	var tr: Transform3D = M.frame(s)
+	var b := Basis.from_euler(Vector3(0, 0, a - PI / 2.0 + PI))
+	g.transform = Transform3D(tr.basis * b, tr.origin + tr.basis.x * x + tr.basis.y * y)
+
+func spawn_tunnel(s0: float, ln: float) -> void:
+	var key := tunnel_key()
+	var st: Dictionary = TUN[key]
+	spawn_tunnel_body(s0, ln, key)
+	var s1 := s0 + ln
+	# Leuchtpilze (Pilzwald) – manche schießen Sporen
+	if str(HW.get("gmat", "")) == "fungus":
+		var s := s0 + 10.0
+		while s < s1 - 6.0:
+			var a := rng.randf_range(0, TAU)
+			var rr := maxf(0.84, tunnel_r(a, s)) * 0.96
+			var g := Node3D.new()
+			var n := 2 + rng.randi() % 4
+			for k in n:
+				var h := rng.randf_range(0.6, 1.7)
+				var w := h * 0.15
+				var ox := rng.randf_range(-1.5, 1.5)
+				var oz := rng.randf_range(-1.5, 1.5)
+				var cy := CylinderMesh.new()
+				cy.top_radius = w * 0.5
+				cy.bottom_radius = w * 0.5
+				cy.height = h
+				var stem := _mesh_node(cy, M.assets.mat("M2.fungus"))
+				stem.position = Vector3(ox, h / 2.0, oz)
+				g.add_child(stem)
+				var sp := SphereMesh.new()
+				sp.radius = 0.5
+				sp.height = 1.0
+				var cap := _mesh_node(sp, M.assets.mat("M.mushCap"))
+				cap.scale = Vector3(w * 4.0, w * 1.5, w * 4.0)
+				cap.position = Vector3(ox, h, oz)
+				g.add_child(cap)
+			if rng.randf() < 0.35:
+				var gl: Node3D = M.assets.glow(Color.hex(0x60ffd0ff), rng.randf_range(3.5, 5.5), 0.22)
+				gl.position.y = 3.0
+				g.add_child(gl)
+			var x := cos(a) * (BX + 7.0) * rr
+			var y := sin(a) * (BY + 6.0) * rr
+			_place_wall(g, s, x, y, a)
+			_add_static(g, s + 5.0, s - 5.0)
+			if rng.randf() < 0.45:
+				spore_guns.append({"s": s, "x": x * 0.92, "y": y * 0.92, "fired": false})
+			s += rng.randf_range(9.0, 15.0)
+	# Kristalle und Lichter an den Wänden
+	var cmat: Material
+	var deco := str(st.deco)
+	var s2 := s0 + 10.0
+	var nlight := 0
+	while s2 < s1 - 6.0:
+		var a := rng.randf_range(0, TAU)
+		var rr := maxf(0.84, tunnel_r(a, s2)) * 0.97
+		var x := cos(a) * (BX + 7.0) * rr
+		var y := sin(a) * (BY + 6.0) * rr
+		var g := Node3D.new()
+		if deco == "ice":
+			cmat = M.assets.mat("M2.ice")
+		elif deco == "lava":
+			cmat = M.assets.mat("M2.lava")
+		elif key == "emerald":
+			cmat = M.assets.mat("M2.crysG")
+		else:
+			cmat = M.assets.mat("M2.crysA" if rng.randf() < 0.5 else "M2.crysB")
+		var n := 2 + rng.randi() % 4
+		for k in n:
+			var cm := _mesh_node(_crystal_mesh(), cmat)
+			var h := rng.randf_range(2, 7)
+			var v := Vector3(rng.randf_range(-0.5, 0.5), 1, rng.randf_range(-0.5, 0.5)).normalized()
+			var side := v.cross(Vector3(0.3, 0.1, 0.9)).normalized()
+			cm.basis = Basis(side, v, side.cross(v)).orthonormalized() * Basis.from_scale(Vector3(rng.randf_range(0.6, 1.4), h, rng.randf_range(0.6, 1.4)))
+			cm.position = v * h * 0.4
+			g.add_child(cm)
+		if rng.randf() < 0.7:
+			var gl: Node3D = M.assets.glow(col(st.light), rng.randf_range(5, 10), 0.6)
+			gl.position.y = 2.0
+			g.add_child(gl)
+			if nlight % 3 == 0:
+				var ol := OmniLight3D.new()
+				ol.light_color = col(st.light)
+				ol.light_energy = 2.0
+				ol.omni_range = 26.0
+				ol.position.y = 3.0
+				g.add_child(ol)
+			nlight += 1
+		_place_wall(g, s2, x, y, a)
+		_add_static(g, s2 + 5.0, s2 - 5.0)
+		s2 += rng.randf_range(6.0, 11.0)
+	# Tropfsteine und Felssäulen von Wand zu Wand
+	var s3 := s0 + (35.0 if ln < 200.0 else 60.0)
+	while s3 < s1 - 25.0:
+		if rng.randf() < 0.6:
+			spawn_tpillar(s3, key)
+		else:
+			var top := rng.randf() < 0.5
+			var xx := rng.randf_range(-BX * 0.6, BX * 0.6)
+			var edge := BY + 6.0
+			var tip := rng.randf_range(-BY * 0.15, BY * 0.45) if top else rng.randf_range(-BY * 0.45, BY * 0.15)
+			var hy := absf(edge - (tip if top else -tip)) / 2.0
+			M.game.add_obst(s3, xx, (edge + tip) / 2.0 if top else (-edge + tip) / 2.0, 2.2, hy, 2.2)
+			var wy := (1.0 if top else -1.0) * (BY + 6.0) * 1.75
+			var L := absf(wy - tip)
+			var m := _mesh_node(spire_mesh(), M.assets.mat("M2.iceRock") if key == "ice" else tun_rock_mat(key))
+			var tr: Transform3D = M.frame(s3)
+			var b := Basis.from_euler(Vector3(PI if top else 0.0, rng.randf_range(0, 6), 0)) * Basis.from_scale(Vector3(rng.randf_range(3.4, 4.6), L, rng.randf_range(3.4, 4.6)))
+			m.transform = Transform3D(tr.basis * b, tr.origin + tr.basis.x * xx + tr.basis.y * (wy + tip) / 2.0)
+			_add_static(m, s3 + 10.0, s3 - 10.0)
+		s3 += rng.randf_range(34.0, 58.0)
+
+var tun_rock_mats := {}
+func tun_rock_mat(key: String) -> StandardMaterial3D:
+	if tun_rock_mats.has(key):
+		return tun_rock_mats[key]
+	var st: Dictionary = TUN[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col(st.c1).lerp(col(st.c2), 0.35)
+	m.roughness = 0.22 if st.get("gloss", false) else 0.88
+	m.metallic = 0.3 if st.get("gloss", false) else 0.0
+	m.emission_enabled = true
+	m.emission = col(st.c3) * float(st.glow) * 0.25
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	m.specular_mode = BaseMaterial3D.SPECULAR_TOON
+	m.albedo_texture = M.assets.tex("T_rock_map")
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3.ONE * 0.16
+	m.next_pass = M.outline_mat
+	tun_rock_mats[key] = m
+	return m
+
+var pillar_meshes := {}
+func pillar_mesh(key: String) -> ArrayMesh:
+	if not pillar_meshes.has(key):
+		var st: Dictionary = TUN[key]
+		var c1 := col(st.c1)
+		var c2 := col(st.c2)
+		var c3 := col(st.c3)
+		var arr: Array = []
+		for v in 4:
+			var sd := rng.randf_range(0, 50)
+			var bx := rng.randf_range(-0.06, 0.06)
+			var bz := rng.randf_range(-0.06, 0.06)
+			var stt := SurfaceTool.new()
+			stt.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var NS := 10
+			var NY := 22
+			var P := func(i: int, j: int) -> Array:
+				var a := i * TAU / NS
+				var y := -0.5 + float(j) / NY
+				var u := 2.0 * y
+				var taper := 0.48 + 0.52 * u * u
+				var n := vnoise(cos(a) * 2.2 + sd, y * 9.0, sin(a) * 2.2) * 0.7 + vnoise(cos(a) * 6.0, y * 26.0 + sd, sin(a) * 6.0) * 0.3
+				var rr := taper * (0.74 + 0.5 * n)
+				var bend := 1.0 - u * u
+				var c := c2.lerp(c1, clampf(n * 1.7 + 0.1, 0.0, 1.0))
+				if n > 0.78:
+					c = c.lerp(c3, 0.55)
+				return [Vector3(cos(a) * rr + bx * bend * 4.0, y, sin(a) * rr + bz * bend * 4.0), c]
+			for j in NY:
+				for i in NS:
+					var A: Array = P.call(i, j)
+					var B2: Array = P.call(i + 1, j)
+					var C: Array = P.call(i, j + 1)
+					var D: Array = P.call(i + 1, j + 1)
+					for q in [A, B2, C, B2, D, C]:
+						stt.set_color(q[1])
+						stt.add_vertex(q[0])
+			stt.generate_normals()
+			arr.append(stt.commit())
+		pillar_meshes[key] = arr
+	var lst: Array = pillar_meshes[key]
+	return lst[rng.randi() % lst.size()]
+
+func spawn_tpillar(s: float, key: String) -> void:
+	var ex := (BX + 7.0) * 1.5
+	var ey := (BY + 6.0) * 1.5
+	var ang := rng.randf_range(0, PI)
+	var ux := cos(ang)
+	var uy := sin(ang)
+	var nx := -uy
+	var ny := ux
+	var d := rng.randf_range(-0.38, 0.38) * minf(BX, BY)
+	var px := nx * d
+	var py := ny * d
+	var A := ux * ux / (ex * ex) + uy * uy / (ey * ey)
+	var Bq := 2.0 * (px * ux / (ex * ex) + py * uy / (ey * ey))
+	var C := px * px / (ex * ex) + py * py / (ey * ey) - 1.0
+	var D := sqrt(maxf(0.0, Bq * Bq - 4.0 * A * C))
+	var t1 := (-Bq - D) / (2.0 * A)
+	var t2 := (-Bq + D) / (2.0 * A)
+	var L := t2 - t1
+	var tm := (t1 + t2) / 2.0
+	var cx := px + ux * tm
+	var cy := py + uy * tm
+	var r_end := rng.randf_range(3.6, 5.0)
+	var m := _mesh_node(pillar_mesh(key), tunnel_mat(key))
+	var tr: Transform3D = M.frame(s)
+	var b := Basis.from_euler(Vector3(0, 0, ang - PI / 2.0)) * Basis.from_scale(Vector3(r_end, L, r_end * rng.randf_range(0.8, 1.15)))
+	m.transform = Transform3D(tr.basis * b, tr.origin + tr.basis.x * cx + tr.basis.y * cy)
+	_add_static(m, s + 10.0, s - 10.0)
+	tpillars.append({"s": s, "ux": ux, "uy": uy, "nx": nx, "ny": ny, "cx": cx, "cy": cy, "L": L, "r": r_end, "done": false})
+
+func update_tunnel_hazards() -> void:
+	var g = M.game
+	for i in range(tpillars.size() - 1, -1, -1):
+		var p: Dictionary = tpillars[i]
+		if M.s - p.s > 40.0:
+			tpillars.remove_at(i)
+			continue
+		if not p.done and absf(M.s - p.s) < 1.5 and g != null and g.state == "play":
+			var x: float = M.ship_x - p.cx
+			var y: float = M.ship_y - p.cy
+			var u := clampf((x * p.ux + y * p.uy) / (p.L / 2.0), -1.0, 1.0)
+			var off := absf(x * p.nx + y * p.ny)
+			var r: float = p.r * (0.48 + 0.52 * u * u) * 0.9 + 0.9
+			if off < r:
+				p.done = true
+				g.damage_player(26.0, true)
+				g.trauma = 0.9
+	for i in range(spore_guns.size() - 1, -1, -1):
+		var sg: Dictionary = spore_guns[i]
+		var z: float = M.s - sg.s
+		if z > 10.0:
+			spore_guns.remove_at(i)
+			continue
+		if not sg.fired and z > -95.0 and z < -55.0 and g != null and g.state == "play":
+			sg.fired = true
+			if rng.randf() < 0.75:
+				_fire_spore(sg, z)
+
+func _fire_spore(sg: Dictionary, z: float) -> void:
+	var g = M.game
+	var n := Node3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = 1.1
+	sp.height = 2.2
+	n.add_child(_mesh_node(sp, _unshaded(Color.hex(0x9fffd0ff) * 1.3)))
+	n.add_child(M.assets.glow(Color.hex(0x50ffb0ff), 4.5, 0.7))
+	var e: Dictionary = g.add_enemy("thrown", n, {"hp": 1.0, "maxhp": 1.0, "radius": 1.3, "score": 40, "collide": 16.0, "env": true})
+	e.x = sg.x
+	e.y = sg.y
+	e.z = z
+	var tx: float = M.ship_x * 0.5 + rng.randf_range(-4, 4)
+	var ty: float = M.ship_y * 0.5 + rng.randf_range(-3, 3)
+	var d := Vector2(tx - sg.x, ty - sg.y).normalized()
+	var v := rng.randf_range(16, 22)
+	e.vx = d.x * v
+	e.vy = d.y * v
+	e.vz = M.speed
+	e.spin = Vector3(2, 3, 0)

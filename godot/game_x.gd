@@ -14,6 +14,7 @@ var white: ColorRect
 func setup(main) -> void:
 	super.setup(main)
 	b_od = _btn("⚡", Vector2(1040, 500), Vector2(100, 80), try_overdrive)
+	b_od.visible = false
 	white = ColorRect.new()
 	white.color = Color(1, 1, 1, 0)
 	white.position = Vector2.ZERO

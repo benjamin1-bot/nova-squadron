@@ -547,6 +547,7 @@ func _make_hud() -> void:
 	boss_bar = ProgressBar.new()
 	boss_bar.position = Vector2(390, 96)
 	boss_bar.size = Vector2(500, 14)
+	boss_bar.self_modulate.a = 0.0
 	boss_bar.show_percentage = false
 	boss_bar.modulate = Color(1.0, 0.35, 0.3)
 	boss_bar.visible = false
