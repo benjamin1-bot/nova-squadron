@@ -1524,7 +1524,7 @@ func spawn_shafts(s: float) -> void:
 	var warm := mood == "abend"
 	for k in n:
 		var c: Color = [Color.hex(0xffc890ff), Color.hex(0xffb070ff)][rng.randi() % 2] if warm else [Color.hex(0xfff0d0ff), Color.WHITE, Color.hex(0xe0f0ffff), Color.hex(0xfff8e0ff)][rng.randi() % 4]
-		var m := _unshaded(c * 1.4, rng.randf_range(0.012, 0.045) * 2.2, true)
+		var m := _unshaded(c, rng.randf_range(0.012, 0.045), true)
 		var mi := _mesh_node(shaft_meshes[rng.randi() % 4], m)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var wdt := rng.randf_range(0.5, 2.6) * (2.2 if rng.randf() < 0.2 else 1.0)
