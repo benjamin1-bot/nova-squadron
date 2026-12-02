@@ -1881,38 +1881,8 @@ func player_death() -> void:
 
 func show_over() -> void:
 	state = "over"
-	over_panel = Panel.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.02, 0.05, 0.1, 0.85)
-	sb.border_color = Color(0.4, 0.9, 1.0, 0.7)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(18)
-	over_panel.add_theme_stylebox_override("panel", sb)
-	over_panel.position = Vector2(340, 150)
-	over_panel.size = Vector2(600, 400)
-	hud.add_child(over_panel)
-	var t := Label.new()
-	t.text = "SCHIFF ZERSTÖRT\n\nPUNKTE  %d\nWELLE  %d" % [score, wave]
-	t.add_theme_font_size_override("font_size", 34)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.position = Vector2(0, 40)
-	t.size = Vector2(600, 220)
-	over_panel.add_child(t)
-	M.record_score(score, wave)
-	var b := Button.new()
-	b.text = "NOCHMAL"
-	b.add_theme_font_size_override("font_size", 30)
-	b.position = Vector2(60, 290)
-	b.size = Vector2(230, 70)
-	b.pressed.connect(func(): M.start_game(M.widx))
-	over_panel.add_child(b)
-	var b2 := Button.new()
-	b2.text = "HAUPTMENÜ"
-	b2.add_theme_font_size_override("font_size", 30)
-	b2.position = Vector2(310, 290)
-	b2.size = Vector2(230, 70)
-	b2.pressed.connect(func(): M.to_menu())
-	over_panel.add_child(b2)
+	hud.visible = false
+	M.menu.show_over(score, wave)
 
 func do_roll() -> void:
 	if state != "play" or roll_cd > 0:

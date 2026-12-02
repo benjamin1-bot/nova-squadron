@@ -95,7 +95,76 @@ func maybe_passage() -> bool:
 	if wave % 4 != 0 and (wave + 1) % 4 != 0 and (wave % 4 == 1 or rng.randf() < 0.4):
 		start_passage()
 		return true
+	if wave % 4 != 0 and (wave + 1) % 4 != 0 and rng.randf() < 0.35 and not M._near_tunnel(M.s + 260.0, 140.0):
+		spawn_fork(M.s + 260.0)
 	return false
+
+# ---------- Weggabelung: links Energie-Bonus, rechts Ausrüstung mit Minen (spawnFork) ----------
+var fork_pu = null
+func spawn_fork(s: float) -> void:
+	var L := 90.0
+	var surf: bool = M.W.planet
+	var gy: float = M.GY
+	var top := BY + 12.0
+	var hw := BX * 0.18
+	for k in 5:
+		add_obst(s + k * L / 4.0, 0.0, (gy + top) / 2.0, hw, (top - gy) / 2.0, L / 8.0 + 1.0)
+	var wall := Node3D.new()
+	if surf:
+		for k in 7:
+			var r := MeshInstance3D.new()
+			r.mesh = M.world.spire_mesh()
+			r.material_override = M.world.rock_mat_for_world()
+			var h := top - gy + rand(4, 14)
+			r.scale = Vector3(hw * 2.2, h, hw * 2.0)
+			r.position = Vector3(rand(-1, 1), gy + h * 0.42, -k * L / 6.0)
+			r.rotation.y = rand(0, 6)
+			wall.add_child(r)
+	else:
+		wall.add_child(mk("box", M.assets.mat("M.stationHex"), hw * 2, top - gy, L, 0, (gy + top) / 2, -L / 2))
+		wall.add_child(mk("box", M.assets.mat("M.stationOr"), hw * 2 + 0.6, 2, L, 0, top, -L / 2))
+		wall.add_child(mk("box", M.assets.mat("M.stationOr"), hw * 2 + 0.6, 2, L, 0, gy, -L / 2))
+		for k in 6:
+			var l := glow(Color(0.25, 1.0, 0.5) if k % 2 else Color(1.0, 0.7, 0.25), 4, 0.9)
+			l.position = Vector3(0, (gy + top) / 2, -k * L / 5)
+			wall.add_child(l)
+	var sg := Node3D.new()
+	sg.add_child(mk("box", M.assets.mat("M.stationDark"), 10, 3, 0.6))
+	sg.add_child(mk("box", bm(Color(0.38, 1.0, 0.56), 2.0), 4, 1.6, 0.7, -2.6, 0, 0))
+	sg.add_child(mk("box", bm(Color(1.0, 0.7, 0.25), 2.0), 4, 1.6, 0.7, 2.6, 0, 0))
+	sg.position = Vector3(0, top + 4, 6)
+	wall.add_child(sg)
+	M.add_child(wall)
+	wall.global_transform = M.frame(s)
+	later((L + 300.0) / maxf(10.0, M.speed), func(): wall.queue_free())
+	# links: Energiewürfel-Spur
+	var cset := {"n": 8, "got": 0, "missed": false}
+	for i in 8:
+		var x := -BX * 0.55 + sin(i * 0.8) * 3.0
+		var y := cos(i * 0.7) * BY * 0.4
+		var g := Node3D.new()
+		var c := MeshInstance3D.new()
+		c.mesh = cube_mesh
+		c.material_override = cube_mat
+		g.add_child(c)
+		g.add_child(glow(Color(0.38, 0.91, 1.0), 3, 0.55))
+		var ss := s + 6.0 + i * 10.0
+		M.add_child(g)
+		var tr: Transform3D = M.frame(ss)
+		g.global_position = tr.origin + tr.basis.x * x + tr.basis.y * y
+		cubes.append({"n": g, "c": c, "s": ss, "x": x, "y": y, "set": cset})
+	# rechts: Minen, am Ende Ausrüstung
+	for i in 5:
+		var mn: Dictionary = spawn_mine(BX * 0.55 + rand(-4, 4), rand(-BY * 0.5, BY * 0.5), -(s - M.s) - 10.0 - i * 16.0)
+		mn.env = true
+		mn.vz = M.speed
+	fork_pu = s + L - 10.0
+	banner("WEGGABELUNG", "LINKS: ENERGIE-BONUS · RECHTS: AUSRÜSTUNG")
+
+func update_fork() -> void:
+	if fork_pu != null and M.s > float(fork_pu) - 200.0:
+		spawn_pickup(BX * 0.55, 0.0, -200.0, pick(["P", "X", "Z", "S"]))
+		fork_pu = null
 
 func start_passage() -> void:
 	var sp: float = M.s + 320.0
@@ -1144,6 +1213,7 @@ func _update_cubes(dt: float) -> void:
 # ======================= Hauptschleife-Ergänzung =======================
 func update(dt: float) -> void:
 	super.update(dt)
+	update_fork()
 	_world_events(dt)
 	_update_hazards(dt)
 	_update_city(dt)

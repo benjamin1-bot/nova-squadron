@@ -258,6 +258,40 @@ var ebullet_mesh: SphereMesh
 var touch_id := -1
 var last_tap_ms := -1000
 var last_tap_pos := Vector2.ZERO
+## Grafikstufe: AUTO passt sich an die Bildrate an, sonst fest HOCH / MITTEL / NIEDRIG
+var gfx_level := 2   # 2 hoch, 1 mittel, 0 niedrig
+var gfx_auto := true
+var _fps_acc := 0.0
+var _fps_n := 0
+func apply_gfx() -> void:
+	var g := str(get_meta_val("gfx", "AUTO"))
+	gfx_auto = g == "AUTO"
+	if not gfx_auto:
+		gfx_level = {"HOCH": 2, "MITTEL": 1, "NIEDRIG": 0}.get(g, 2)
+	_set_gfx(gfx_level)
+
+func _set_gfx(l: int) -> void:
+	gfx_level = l
+	if sun != null:
+		sun.shadow_enabled = l >= 2
+	if env != null:
+		env.glow_enabled = l >= 1
+	get_viewport().scaling_3d_scale = [0.7, 0.85, 1.0][l]
+	if world != null and world.get("motes_p") != null:
+		world.motes_p.amount = [150, 300, 500][l]
+
+func _auto_gfx(dt: float) -> void:
+	if not gfx_auto or autotest or t_game < 3.0 or gfx_level == 0:
+		return
+	_fps_acc += Engine.get_frames_per_second()
+	_fps_n += 1
+	if _fps_n >= 240:
+		var avg := _fps_acc / _fps_n
+		_fps_acc = 0.0
+		_fps_n = 0
+		if avg < 40.0:
+			_set_gfx(gfx_level - 1)
+
 func rumble(weak: float, strong: float, ms: float) -> void:
 	for j in Input.get_connected_joypads():
 		Input.start_joy_vibration(j, clampf(weak, 0, 1), clampf(strong, 0, 1), ms / 1000.0)
@@ -320,6 +354,7 @@ func _ready() -> void:
 	add_child(world)
 	world.setup(self)
 	world.apply_env()
+	apply_gfx()
 	_make_ship()
 	_make_hud()
 	var sv := get_save()
@@ -956,6 +991,7 @@ func _process(delta: float) -> void:
 		_update_cars(dt)
 	_update_camera(dt)
 	_update_hud(dt)
+	_auto_gfx(dt)
 	if W.has("storm"):
 		_update_storm(dt)
 	if has_meta("menushot"):

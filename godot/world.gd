@@ -367,13 +367,15 @@ func update(_dt: float) -> void:
 	while next_decor < ahead:
 		if not in_tunnel(next_decor):
 			spawn_decor(next_decor)
+			if rng.randf() < 0.05:
+				spawn_shafts(next_decor)
 		next_decor += rng.randf_range(4.0, 9.0)
 	for i in range(statics.size() - 1, -1, -1):
 		var st: Dictionary = statics[i]
 		if st.s < M.s - 60.0:
 			(st.node as Node).queue_free()
 			statics.remove_at(i)
-		else:
+		elif not hyper:
 			(st.node as Node3D).visible = st.s0 < M.s + 560.0
 
 # ---------------- Felsmassive mit Durchflugloch (spawnMassif + boreBody) ----------------
@@ -712,6 +714,10 @@ func apply_env() -> void:
 		if sf != null:
 			sm.set_shader_parameter("zenith", MC(sky[0]))
 			sm.set_shader_parameter("horizon", MC(sky[1]).lerp(MC(HW.fog), 0.5))
+			# Himmelsschleier/Polarlicht wie die Nebelfarbe der HTML-Version
+			var nb2 := col(HW.neb)
+			sm.set_shader_parameter("neb1", Color(nb2.r * 0.55, nb2.g * 0.55, nb2.b * 0.55))
+			sm.set_shader_parameter("neb_strength", 2.2 if mood == "nacht" else 1.4)
 		else:
 			var nb := col(HW.neb)
 			var rm := col(HW.rim)
@@ -1480,3 +1486,51 @@ func build_pano() -> void:
 			var l: Node3D = M.assets.glow([Color.hex(0xff30c0ff), Color.hex(0x30e0ffff), Color.hex(0xffe080ff), Color.WHITE][rng.randi() % 4], rng.randf_range(4, 9), 0.9)
 			l.position = Vector3(cos(a) * R, rng.randf_range(-40, 200), sin(a) * R)
 			pano.add_child(l)
+
+
+## Welt im Hyperraum ausblenden (nur Sterne/Streifen sichtbar)
+var hyper := false
+func visible_world(on: bool) -> void:
+	hyper = not on
+	for st in statics:
+		(st.node as Node3D).visible = on
+	if pano != null:
+		pano.visible = on
+	if sky_root != null:
+		sky_root.visible = on
+	M.env.background_mode = Environment.BG_SKY if on else Environment.BG_COLOR
+	M.env.background_color = Color.hex(0x02040eff)
+	M.env.fog_enabled = on
+
+# ---------------- Lichtstrahlen durch die Wolken (spawnShafts) ----------------
+var shaft_meshes: Array = []
+func spawn_shafts(s: float) -> void:
+	if sf == null or mood == "nacht" or str(HW.get("pano", "")) == "city":
+		return
+	if shaft_meshes.is_empty():
+		for i in 4:
+			var cy := CylinderMesh.new()
+			cy.top_radius = [0.4, 1.2, 2.5, 0.15][i]
+			cy.bottom_radius = [5.0, 3.5, 6.0, 2.0][i]
+			cy.height = 1.0
+			cy.radial_segments = [7, 10, 14, 6][i]
+			cy.rings = 1
+			cy.cap_top = false
+			cy.cap_bottom = false
+			shaft_meshes.append(cy)
+	var n := 1 + int(rng.randf() * rng.randf() * 5.0)
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var x0 := side * rng.randf_range(BX * 1.2, BX * 2.6)
+	var warm := mood == "abend"
+	for k in n:
+		var c: Color = [Color.hex(0xffc890ff), Color.hex(0xffb070ff)][rng.randi() % 2] if warm else [Color.hex(0xfff0d0ff), Color.WHITE, Color.hex(0xe0f0ffff), Color.hex(0xfff8e0ff)][rng.randi() % 4]
+		var m := _unshaded(c * 1.4, rng.randf_range(0.012, 0.045) * 2.2, true)
+		var mi := _mesh_node(shaft_meshes[rng.randi() % 4], m)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var wdt := rng.randf_range(0.5, 2.6) * (2.2 if rng.randf() < 0.2 else 1.0)
+		var h := rng.randf_range(35, 150)
+		var ss := s + rng.randf_range(-30, 30)
+		var tr: Transform3D = M.frame(ss)
+		var b := Basis.from_euler(Vector3(rng.randf_range(-0.35, 0.35), rng.randf_range(0, 3), rng.randf_range(-0.5, 0.5))) * Basis.from_scale(Vector3(wdt, h, wdt * rng.randf_range(0.6, 1.4)))
+		mi.transform = Transform3D(tr.basis * b, tr.origin + tr.basis.x * (x0 + rng.randf_range(-14, 14)) + tr.basis.y * (BY + rng.randf_range(30, 90)) + tr.basis.y * (-h * 0.5))
+		_add_static(mi, ss + 10.0, ss - 10.0)

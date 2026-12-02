@@ -332,16 +332,168 @@ func show_scores() -> void:
 	v.add_child(lab(txt, 24))
 	_back(v)
 
-# ---------- Pause ----------
+# ---------- Pause / Game Over / Sektor-Auswertung im HTML-Design ----------
+func _overlay(alpha := 0.6) -> Control:
+	clear()
+	visible = true
+	var bg := ColorRect.new()
+	bg.color = Color(0.008, 0.03, 0.08, alpha)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bg)
+	return bg
+
+func _big(txt: String, f: Callable, alt := false) -> Button:
+	var K := _vs().y / 585.0
+	if alt:
+		return _sbtn(txt, f, Color(0, 0, 0, 0.0), Color(0.37, 0.89, 1.0, 0.5), Color(0.37, 0.89, 1.0), 300 * K, 50 * K, int(18 * K), Color(0, 0, 0, 0), 26)
+	return _sbtn(txt, f, Color(0.47, 0.86, 1.0), Color(0.75, 0.95, 1.0), Color(0.02, 0.07, 0.11), 300 * K, 50 * K, int(18 * K), Color(0.37, 0.89, 1.0, 0.35), 26)
+
+func _title(txt: String, fs: float, y: float) -> void:
+	var K := _vs().y / 585.0
+	var l := lab(txt, int(fs * K), Color(0.55, 0.9, 1.0))
+	l.add_theme_constant_override("outline_size", int(8 * K))
+	l.add_theme_color_override("font_outline_color", Color(0.05, 0.25, 0.45, 0.8))
+	l.position = Vector2(0, y * K)
+	l.size = Vector2(_vs().x, fs * K * 2.4)
+	root.add_child(l)
+
+func _col_at(x: float, y: float, items: Array) -> void:
+	var K := _vs().y / 585.0
+	var yy := y * K
+	for it in items:
+		var c: Control = it
+		c.position = Vector2(x - c.custom_minimum_size.x / 2.0, yy)
+		root.add_child(c)
+		yy += c.custom_minimum_size.y + 12 * K
+
 func show_pause() -> void:
-	var v := _frame("PAUSE", 520, 400)
-	var c := VBoxContainer.new()
-	c.alignment = BoxContainer.ALIGNMENT_CENTER
-	c.add_theme_constant_override("separation", 16)
-	v.add_child(c)
-	c.add_child(btn("WEITER", func():
+	_overlay(0.7)
+	var vs := _vs()
+	_title("PAUSE", 40, 70)
+	var s: Dictionary = M.get_save()
+	var mus: bool = s.get("music", true)
+	var opts := HBoxContainer.new()
+	opts.custom_minimum_size = Vector2(420, 40)
+	opts.alignment = BoxContainer.ALIGNMENT_CENTER
+	opts.add_theme_constant_override("separation", 10)
+	opts.add_child(_sbtn("♫ MUSIK: " + ("AN" if mus else "AUS"), func():
+		M.put_save("music", not mus)
+		M.audio.set_music(not mus)
+		show_pause(), Color(0.04, 0.12, 0.2, 0.6), Color(0.37, 0.89, 1.0, 0.4), Color(0.75, 0.91, 1.0), 200, 40, 15, Color(0, 0, 0, 0), 10))
+	var gm := str(M.get_meta_val("gfx", "AUTO"))
+	opts.add_child(_sbtn("GRAFIK: " + gm, func():
+		var order := ["AUTO", "HOCH", "MITTEL", "NIEDRIG"]
+		M.put_meta_val("gfx", order[(order.find(gm) + 1) % 4])
+		M.apply_gfx()
+		show_pause(), Color(0.04, 0.12, 0.2, 0.6), Color(0.37, 0.89, 1.0, 0.4), Color(0.75, 0.91, 1.0), 200, 40, 15, Color(0, 0, 0, 0), 10))
+	_col_at(vs.x / 2.0, 170, [_big("W E I T E R", func():
 		clear()
-		get_tree().paused = false))
-	c.add_child(btn("HAUPTMENÜ", func():
+		get_tree().paused = false), _big("N E U S T A R T", func():
 		get_tree().paused = false
-		M.to_menu()))
+		M.start_game(M.widx), true), _big("H A U P T M E N Ü", func():
+		get_tree().paused = false
+		M.to_menu(), true), opts])
+
+## Game Over wie die HTML-Version: links Punkte, Welle, Rekord und Namenseintrag, rechts die Rekordliste
+func show_over(score: int, wave: int) -> void:
+	_overlay(0.72)
+	var vs := _vs()
+	var K := vs.y / 585.0
+	var hs: Array = M.get_meta_val("hst", [])
+	var rank := 0
+	for e in hs:
+		if int(e[0]) >= score:
+			rank += 1
+	var lx := vs.x * 0.3
+	_title("JÄGER\nVERLOREN", 44, 30)
+	for l in root.get_children():
+		if l is Label:
+			l.position.x = lx - vs.x / 2.0
+	var st := lab("PUNKTE", int(15 * K), Color(0.86, 0.94, 1.0, 0.9))
+	var sc := lab(str(score), int(30 * K), Color.WHITE)
+	var wv := lab("ERREICHTE WELLE  %d" % wave, int(15 * K), Color(0.86, 0.94, 1.0, 0.9))
+	var rk := lab(("NEUER REKORD!" if rank == 0 and score > 0 else ("PLATZ %d DER BESTENLISTE" % (rank + 1) if rank < 10 else "")), int(15 * K), Color(1.0, 0.82, 0.29))
+	for c in [st, sc, wv, rk]:
+		c.custom_minimum_size = Vector2(420 * K, 30 * K)
+	var name_row := HBoxContainer.new()
+	name_row.custom_minimum_size = Vector2(380 * K, 44 * K)
+	name_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var le := LineEdit.new()
+	le.text = str(M.get_save().get("name", "PILOT %d" % (M.cur_slot() + 1)))
+	le.max_length = 10
+	le.custom_minimum_size = Vector2(200 * K, 40 * K)
+	le.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	le.add_theme_font_size_override("font_size", int(16 * K))
+	le.add_theme_stylebox_override("normal", _style(Color(0.02, 0.06, 0.12, 0.7), Color(1.0, 0.85, 0.4, 0.6), 10))
+	name_row.add_child(le)
+	var saved := [false]
+	name_row.add_child(_sbtn("EINTRAGEN", func():
+		if saved[0]:
+			return
+		saved[0] = true
+		M.put_save("name", le.text.to_upper())
+		M.record_score(score, wave)
+		show_over_list(), Color(0.04, 0.12, 0.2, 0.6), Color(1.0, 0.78, 0.47, 0.6), Color(1.0, 0.82, 0.29), 140 * K, 40 * K, int(14 * K), Color(0, 0, 0, 0), 10))
+	var items: Array = [st, sc, wv, rk]
+	if rank < 10 and score > 0:
+		items.append(name_row)
+	else:
+		M.record_score(score, wave)
+	items.append(_big("N O C H M A L", func(): M.start_game(M.widx)))
+	items.append(_big("M E N Ü", func(): M.to_menu(), true))
+	_col_at(lx, 140, items)
+	show_over_list()
+
+func show_over_list() -> void:
+	var vs := _vs()
+	var K := vs.y / 585.0
+	var old := root.get_node_or_null("hstlist")
+	if old:
+		old.free()
+	var hs: Array = M.get_meta_val("hst", [])
+	var txt := "★ BESTENLISTE\n\n"
+	for i in mini(10, hs.size()):
+		txt += "%2d.  %-10s  %8d\n" % [i + 1, str(hs[i][2]) if hs[i].size() > 2 else "-", int(hs[i][0])]
+	var l := lab(txt, int(15 * K), Color(0.85, 0.95, 1.0))
+	l.name = "hstlist"
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	l.position = Vector2(vs.x * 0.58, 90 * K)
+	l.size = Vector2(vs.x * 0.36, 420 * K)
+	root.add_child(l)
+
+## kleine, halbdurchsichtige Sektor-Auswertung oben (wie #resov)
+func show_results(medal: int, rows: Array) -> void:
+	var vs := _vs()
+	var K := vs.y / 585.0
+	var p := Panel.new()
+	p.name = "resov"
+	p.add_theme_stylebox_override("panel", _style(Color(0.016, 0.04, 0.094, 0.45), Color(0.37, 0.89, 1.0, 0.4), 16))
+	var w := 300 * K * 0.85
+	p.position = Vector2(vs.x / 2.0 - w / 2.0, vs.y * 0.18)
+	p.size = Vector2(w, (60 + rows.size() * 18) * K)
+	p.modulate.a = 0.85
+	root.add_child(p)
+	visible = true
+	var cols := [Color(0.6, 0.6, 0.6), Color(0.82, 0.54, 0.29), Color(0.85, 0.9, 0.95), Color(1.0, 0.82, 0.29)]
+	var tl := lab("SEKTOR GESICHERT", int(13 * K), Color(0.5, 0.91, 1.0))
+	tl.position = Vector2(0, 6 * K)
+	tl.size = Vector2(w, 20 * K)
+	p.add_child(tl)
+	var md := lab(["—", "● BRONZE", "● SILBER", "● GOLD"][medal], int(20 * K), cols[medal])
+	md.position = Vector2(0, 24 * K)
+	md.size = Vector2(w, 26 * K)
+	p.add_child(md)
+	for i in rows.size():
+		var a := lab(str(rows[i][0]), int(11 * K), Color(0.85, 0.94, 1.0))
+		a.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		a.position = Vector2(14 * K, (54 + i * 18) * K)
+		a.size = Vector2(w * 0.6, 18 * K)
+		p.add_child(a)
+		var b := lab(str(rows[i][1]), int(11 * K), Color.WHITE)
+		b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		b.position = Vector2(w * 0.4 - 14 * K, (54 + i * 18) * K)
+		b.size = Vector2(w * 0.6, 18 * K)
+		p.add_child(b)
+	get_tree().create_timer(3.2).timeout.connect(func():
+		if is_instance_valid(p):
+			p.queue_free())

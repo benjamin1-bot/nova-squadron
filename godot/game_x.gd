@@ -18,9 +18,13 @@ func setup(main) -> void:
 	white = ColorRect.new()
 	white.color = Color(1, 1, 1, 0)
 	white.position = Vector2.ZERO
-	white.size = Vector2(1280, 720)
 	white.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(white)
+	white.set_anchors_preset(Control.PRESET_FULL_RECT)
+	if not M.get_carry().is_empty():
+		# Austritt aus dem Hyperraum: weiß-blauer Blitz blendet aus
+		white.color = Color(0.85, 0.92, 1.0, 1.0)
+		create_tween().tween_property(white, "color:a", 0.0, 0.9)
 	st.score0 = score
 
 func give_crystals(n: int) -> void:
@@ -260,28 +264,8 @@ func world_cleared() -> void:
 	var medals: Dictionary = M.get_save().get("medals", {})
 	medals[M.W.name] = maxi(int(medals.get(M.W.name, 0)), m)
 	M.put_save("medals", medals)
-	var names := ["—", "BRONZE", "SILBER", "GOLD"]
-	var cols := [Color(0.6, 0.6, 0.6), Color(0.82, 0.54, 0.29), Color(0.85, 0.9, 0.95), Color(1.0, 0.82, 0.29)]
-	var p := Panel.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.02, 0.05, 0.1, 0.85)
-	sb.border_color = cols[m]
-	sb.set_border_width_all(3)
-	sb.set_corner_radius_all(18)
-	p.add_theme_stylebox_override("panel", sb)
-	p.position = Vector2(390, 170)
-	p.size = Vector2(500, 380)
-	hud.add_child(p)
-	var t := Label.new()
-	t.text = "SEKTOR GESCHAFFT\n\n%s\n\nPUNKTE  %d\nABSCHÜSSE  %d\nTREFFERQUOTE  %d %%\nSCHADEN  %d\nKRISTALLE  +%d" % [names[m], score - st.score0, st.kills, acc, int(st.dmg), cr_got]
-	t.add_theme_font_size_override("font_size", 26)
-	t.add_theme_color_override("font_color", cols[m] if m > 0 else Color.WHITE)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.position = Vector2(0, 20)
-	t.size = Vector2(500, 340)
-	p.add_child(t)
+	M.menu.show_results(m, [["PUNKTE", score - st.score0], ["ABSCHÜSSE", st.kills], ["TREFFERQUOTE", "%d %%" % acc], ["SCHADEN", int(st.dmg)], ["KRISTALLE", "+%d" % cr_got]])
 	M.audio.sfx("pickup", 0.0, 0.0)
-	later(3.2, func(): p.queue_free())
 	later(3.4, func():
 		warp_t = 0.0
 		M.audio.sfx("whoosh", 0.0, 0.0))
@@ -300,7 +284,86 @@ func update(dt: float) -> void:
 		warp_t += dt
 		M.speed = lerpf(M.speed, 330.0, minf(1, dt * 1.5))
 		M.cam.fov = lerpf(M.cam.fov, 110.0, minf(1, dt * 2))
-		white.color.a = clampf((warp_t - 1.2) / 0.8, 0, 1)
+		_update_warp_fx(dt, clampf(warp_t / 1.4, 0.0, 1.0))
+		# weißer Blitz beim Eintritt in den Hyperraum und kurz vor dem Sprung
+		var wf := maxf(clampf(1.0 - absf(warp_t - 0.5) / 0.25, 0, 1), clampf((warp_t - 1.6) / 0.5, 0, 1))
+		white.color = Color(0.85, 0.92, 1.0, wf)
 		if warp_t > 2.2:
 			warp_t = -10.0
 			M.goto_next_world()
+
+
+# ---------- Hyperraum wie warpScene der HTML-Version: Lichtstreifen, rotierender Streifentunnel, blauer Kern ----------
+var warp_node: Node3D
+var warp_lines: ImmediateMesh
+var warp_d: Array = []
+var warp_tun: MeshInstance3D
+func _update_warp_fx(dt: float, k: float) -> void:
+	if warp_t < 0.45:
+		return
+	if warp_node == null:
+		for e in enemies:
+			if e.alive and not e.has("boss") and not e.get("haz", false):
+				e.alive = false
+				e.gone = true
+		warp_node = Node3D.new()
+		M.cam.add_child(warp_node)
+		warp_lines = ImmediateMesh.new()
+		var lm := StandardMaterial3D.new()
+		lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		lm.vertex_color_use_as_albedo = true
+		lm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		lm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		lm.disable_fog = true
+		var li := MeshInstance3D.new()
+		li.mesh = warp_lines
+		li.material_override = lm
+		warp_node.add_child(li)
+		for i in 500:
+			warp_d.append({"a": rand(0, TAU), "r": rand(4, 60), "z": rand(-1200, 0), "l": rand(20, 90), "sp": rand(0.8, 1.3),
+				"c": [Color(0.6, 0.75, 1), Color(0.85, 0.9, 1), Color(0.45, 0.6, 1), Color(0.7, 0.6, 1)][rng.randi() % 4]})
+		var cy := CylinderMesh.new()
+		cy.top_radius = 70
+		cy.bottom_radius = 70
+		cy.height = 1600
+		cy.cap_top = false
+		cy.cap_bottom = false
+		var tm := StandardMaterial3D.new()
+		tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		tm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		tm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		tm.cull_mode = BaseMaterial3D.CULL_FRONT
+		tm.albedo_color = Color(0.45, 0.65, 1.0, 0.3)
+		tm.albedo_texture = M.assets.tex("winStripTex")
+		tm.uv1_scale = Vector3(6, 2, 1)
+		tm.disable_fog = true
+		warp_tun = MeshInstance3D.new()
+		warp_tun.mesh = cy
+		warp_tun.material_override = tm
+		warp_tun.rotation.x = PI / 2
+		warp_tun.position.z = -700
+		warp_node.add_child(warp_tun)
+		var core := glow(Color(0.61, 0.78, 1.0), 90, 0.6)
+		core.position.z = -900
+		warp_node.add_child(core)
+	var spd := 900.0 * k + 200.0
+	warp_lines.clear_surfaces()
+	warp_lines.surface_begin(Mesh.PRIMITIVE_LINES)
+	for o in warp_d:
+		o.z += spd * o.sp * dt
+		if o.z > 5:
+			o.z = rand(-1200, -900)
+			o.a = rand(0, TAU)
+			o.r = rand(4, 60)
+		var x: float = cos(o.a) * o.r
+		var y: float = sin(o.a) * o.r
+		var L: float = o.l * (0.3 + k * 2.2)
+		warp_lines.surface_set_color(o.c)
+		warp_lines.surface_add_vertex(Vector3(x, y, o.z))
+		warp_lines.surface_set_color(o.c * 0.25)
+		warp_lines.surface_add_vertex(Vector3(x, y, o.z - L))
+	warp_lines.surface_end()
+	warp_tun.rotation.y += dt * 0.4
+	(warp_tun.material_override as StandardMaterial3D).uv1_offset.y -= dt * (1.5 + k * 3.0)
+	warp_node.rotation.z += dt * 0.15
+	M.world.visible_world(false)
