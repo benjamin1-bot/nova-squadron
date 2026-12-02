@@ -256,6 +256,11 @@ var ebullet_mesh: SphereMesh
 
 # --- Eingabe ---
 var touch_id := -1
+var last_tap_ms := -1000
+var last_tap_pos := Vector2.ZERO
+func rumble(weak: float, strong: float, ms: float) -> void:
+	for j in Input.get_connected_joypads():
+		Input.start_joy_vibration(j, clampf(weak, 0, 1), clampf(strong, 0, 1), ms / 1000.0)
 var touch_start := Vector2.ZERO
 var touch_now := Vector2.ZERO
 
@@ -289,6 +294,8 @@ func _ready() -> void:
 		elif a.begins_with("--boss="):
 			set_meta("force_boss", int(a.substr(7)))
 			start_wave = 4
+		elif a == "--menushot":
+			set_meta("menushot", true)
 		elif a == "--passage":
 			set_meta("passage", true)
 		elif a.begins_with("--wave="):
@@ -318,7 +325,7 @@ func _ready() -> void:
 	var sv := get_save()
 	diff = int(sv.get("diff", 1))
 	ups = sv.get("up", {})
-	menu_mode = not autotest and not playing and carry.is_empty()
+	menu_mode = (not autotest and not playing and carry.is_empty()) or has_meta("menushot")
 	wrecks = load("res://wrecks.gd").new()
 	add_child(wrecks)
 	wrecks.setup(self)
@@ -902,6 +909,12 @@ func show_msg(t: String, dur := 2.5) -> void:
 func _input(ev: InputEvent) -> void:
 	if ev is InputEventScreenTouch:
 		var vw := get_viewport().get_visible_rect().size.x
+		if ev.pressed and ev.position.x < vw * 0.6:
+			var now := Time.get_ticks_msec()
+			if now - last_tap_ms < 280 and ev.position.distance_to(last_tap_pos) < 120.0 and game != null and game.state == "play":
+				game.do_roll()
+			last_tap_ms = now
+			last_tap_pos = ev.position
 		if ev.pressed and ev.position.x < vw * 0.6 and touch_id == -1:
 			touch_id = ev.index
 			touch_start = ev.position
@@ -945,6 +958,12 @@ func _process(delta: float) -> void:
 	_update_hud(dt)
 	if W.has("storm"):
 		_update_storm(dt)
+	if has_meta("menushot"):
+		if t_game > 3.0 and not has_meta("shot_done"):
+			set_meta("shot_done", true)
+			await _screenshot("menu")
+			get_tree().quit()
+		return
 	if autotest:
 		_autotest_step(dt)
 
@@ -994,7 +1013,16 @@ func _update_ship(dt: float) -> void:
 	headlight.light_energy = lerpf(headlight.light_energy, 2.2 if in_t else 0.0, minf(1.0, dt * 3.0))
 	var k_in := 1.0 if not _in_tunnel(s + 4).is_empty() else 0.0
 	env.ambient_light_energy = lerpf(env.ambient_light_energy, amb_base * (1.0 - 0.7 * k_in), minf(1.0, dt * 2.0))
-	env.fog_density = lerpf(env.fog_density, fog_base * (1.0 - 0.75 * k_in), minf(1.0, dt * 2.0))
+	var tin := _in_tunnel(s + 4)
+	if world != null and tin.has("key") and world.TUN.has(tin.key):
+		# Höhlen-Nebel wie HTML: dunkler, farbiger Dunst im Tunnel
+		var tf: Color = world.col(world.TUN[tin.key].fog)
+		env.fog_light_color = env.fog_light_color.lerp(tf, minf(1.0, dt * 2.5))
+		env.fog_density = lerpf(env.fog_density, fog_base * 1.4, minf(1.0, dt * 2.5))
+	else:
+		if world != null and world.HW.has("fog"):
+			env.fog_light_color = env.fog_light_color.lerp(world.MC(world.HW.fog), minf(1.0, dt * 2.5))
+		env.fog_density = lerpf(env.fog_density, fog_base * (1.0 - 0.75 * k_in), minf(1.0, dt * 2.0))
 	if game.roll_t > 0.0:
 		var k: float = 1.0 - game.roll_t / game.ROLL
 		ship.rotate_object_local(Vector3.FORWARD, game.roll_dir * (k * k * (3.0 - 2.0 * k)) * TAU)
@@ -1207,7 +1235,7 @@ func _col_out(a: float, sv: float) -> Color:
 	return W.tout[0].lerp(W.tout[1], n)
 
 func _add_tunnel(s0: float, tl: float) -> void:
-	if W.has("wrecks"):
+	if W.has("wrecks") or W.has("station"):
 		var hn: Array = wrecks.spawn_hangar(s0, tl)
 		tunnels.append({"s0": s0, "s1": s0 + tl, "nodes": hn, "told": false, "hangar": true})
 		return

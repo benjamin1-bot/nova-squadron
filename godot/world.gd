@@ -836,7 +836,45 @@ func _build_weather() -> void:
 	weather_p.local_coords = false
 	M.add_child(weather_p)
 
+var motes_p: GPUParticles3D
+## Schwebeteilchen wie spawnMotes: kleine Leuchtpunkte am Bahnrand, an denen man vorbeirauscht
+func _build_motes() -> void:
+	motes_p = GPUParticles3D.new()
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	pm.emission_ring_axis = Vector3(0, 0, 1)
+	pm.emission_ring_radius = BX + 8.0
+	pm.emission_ring_inner_radius = BX + 2.0
+	pm.emission_ring_height = 30.0
+	pm.scale_min = 0.6
+	pm.scale_max = 1.2
+	pm.gravity = Vector3.ZERO
+	pm.initial_velocity_min = 0.0
+	pm.initial_velocity_max = 0.0
+	pm.color = col(HW.motes)
+	var q := QuadMesh.new()
+	q.size = Vector2(0.45, 0.45)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = M.assets.tex("glowTex")
+	q.material = m
+	motes_p.draw_pass_1 = q
+	motes_p.process_material = pm
+	motes_p.amount = 500
+	motes_p.lifetime = 5.0
+	motes_p.local_coords = false
+	motes_p.visibility_aabb = AABB(Vector3(-400, -400, -400), Vector3(800, 800, 800))
+	M.add_child(motes_p)
+
 func update_sky(dt: float) -> void:
+	if motes_p == null and M.cam != null:
+		_build_motes()
+	if motes_p != null:
+		motes_p.global_transform = M.frame(M.s + 120.0)
 	if sky_root != null and M.cam != null:
 		sky_root.global_position = M.cam.global_position
 	if weather_p != null:
@@ -1037,8 +1075,8 @@ func spawn_tunnel(s0: float, ln: float) -> void:
 			if nlight % 3 == 0:
 				var ol := OmniLight3D.new()
 				ol.light_color = col(st.light)
-				ol.light_energy = 2.0
-				ol.omni_range = 26.0
+				ol.light_energy = 1.0
+				ol.omni_range = 24.0
 				ol.position.y = 3.0
 				g.add_child(ol)
 			nlight += 1

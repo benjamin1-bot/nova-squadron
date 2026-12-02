@@ -388,8 +388,10 @@ func _make_hud() -> void:
 	hud2 = load("res://hud.gd").new()
 	hud.add_child(hud2)
 	hud2.setup(M, self)
+	auto_aim = bool(M.get_save().get("auto", false))
 
 var hud2: Control
+var auto_aim := false
 func pause_game() -> void:
 	if state == "play":
 		get_tree().paused = true
@@ -1437,8 +1439,13 @@ func kill_enemy(e: Dictionary, by_ram: bool) -> void:
 	if not by_ram and not e.env or e.type == "asteroid":
 		chain += 1
 		mult_t = 3.0
+		var m0 := mult
 		mult = mini(8, 1 + chain / 5)
 		add_score(int(e.score) * mult)
+		if hud2 != null:
+			hud2.score_pop(e, int(e.score) * mult)
+			if mult > m0:
+				hud2.pop_at(e.wp + Vector3(0, 2, 0), "x%d" % mult, Color("#ffa040"), 26.0 * 1.5, 1.2)
 	if not e.env and rng.randf() < (0.5 if e.maxhp >= 5 else 0.09):
 		spawn_pickup(e.x, e.y, e.z, roll_pickup())
 	if e.has("line"):
@@ -1529,6 +1536,10 @@ func boom(pos: Vector3, size: float, inh := 0.8) -> void:
 		ring.global_position = pos
 		fxs.append({"n": ring, "t": 0.0, "life": 0.55, "k": "ring", "v": base, "s0": 1.0, "s1": 1.0 + 14.0 * size})
 	var dist: float = pos.distance_to(w_of(M.ship_x, M.ship_y, 0))
+	if dist < 90.0 and state == "play":
+		var rk := (1.0 - dist / 90.0) * minf(1.0, size * 0.35)
+		if rk > 0.05:
+			M.rumble(rk * 0.8, rk, 90.0 + size * 50.0)
 	if dist < 120.0:
 		trauma = minf(1, trauma + 0.25 * size * (1.0 - dist / 120.0))
 
@@ -1815,6 +1826,7 @@ func collect(p: Dictionary) -> void:
 
 # ======================= Spieler =======================
 func damage_player(d: float, force := false) -> void:
+	M.rumble(0.6, 1.0, 220.0)
 	if state != "play" or invul > 0 or M.autotest:
 		return
 	if bubble > 0:
@@ -2025,7 +2037,8 @@ func _fire(dt: float) -> void:
 		var from := w_of(M.ship_x + o, M.ship_y, -1.4)
 		var d: Vector3 = (fwd + tr.basis.x * M.aim.x * 0.32 + tr.basis.y * M.aim.y * 0.26).normalized()
 		if aim_pt != null and (aim_pt - from).dot(fwd) > 0:
-			d = (aim_pt - from).normalized()
+			var ld: Vector3 = (aim_pt - from).normalized()
+			d = ld if (auto_aim or (lock != null and lock.get("boss") != null)) else d.lerp(ld, 0.5).normalized()
 		if a != 0.0:
 			d = d.rotated(tr.basis.y, a)
 		_spawn_pbullet(from, d, col, dmg * (1 + M.upl("gun") * 0.15), big)

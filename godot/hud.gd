@@ -11,6 +11,34 @@ var btns := {}   # name -> {c: Vector2 (Mitte), r, col, icon, sub, f}
 var pressed := {}
 var font: Font
 
+var pops: Array = []  # {p: Vector2, t, life, txt, col, fs}
+
+func pop_at(wpos: Vector3, txt: String, col: Color, fs: float, life := 1.0) -> void:
+	var cam: Camera3D = M.cam
+	if cam == null or cam.is_position_behind(wpos):
+		return
+	var sp := cam.unproject_position(wpos)
+	var s := _vs()
+	sp = Vector2(clampf(sp.x, 40, s.x - 40), clampf(sp.y, 40, s.y - 40))
+	pops.append({"p": sp, "t": 0.0, "life": life, "txt": txt, "col": col, "fs": fs})
+	if pops.size() > 24:
+		pops.pop_front()
+
+func score_pop(e: Dictionary, pts: int) -> void:
+	var big := pts >= 500
+	var env: bool = e.get("env", false)
+	var col := Color("#e8c8a0") if env else (Color("#ffc040") if big else Color("#ff8a1a"))
+	var wp: Vector3 = e.get("wp", Vector3.ZERO)
+	pop_at(wp, _fmt(pts), col, (18.0 if big else (11.0 if env else 13.0)) * K, 1.4 if big else 1.0)
+
+func _fmt(n: int) -> String:
+	var s := str(n)
+	var out := ""
+	while s.length() > 3:
+		out = "." + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return s + out
+
 func setup(main, game) -> void:
 	M = main
 	G = game
@@ -115,10 +143,35 @@ func _text(t: String, pos: Vector2, size: int, col: Color, align := HORIZONTAL_A
 		draw_string_outline(font, pos + Vector2(0, 2), t, align, width, size, 4, Color(0, 0, 0, 0.75))
 	draw_string(font, pos, t, align, width, size, col)
 
+var nuke_fx := 0.0
+var nova_fx := 0.0
+func _vignette(s: Vector2, col: Color, a: float, depth: float) -> void:
+	# Rand-Glühen wie box-shadow inset
+	var n := 10
+	for i in n:
+		var t := float(i) / n
+		var d := depth * t
+		var c := Color(col.r, col.g, col.b, a * (1.0 - t) * 0.22)
+		draw_rect(Rect2(d, d, s.x - d * 2.0, depth / n), c)
+		draw_rect(Rect2(d, s.y - d - depth / n, s.x - d * 2.0, depth / n), c)
+		draw_rect(Rect2(d, d + depth / n, depth / n, s.y - d * 2.0 - depth / n * 2.0), c)
+		draw_rect(Rect2(s.x - d - depth / n, d + depth / n, depth / n, s.y - d * 2.0 - depth / n * 2.0), c)
+
 func _draw() -> void:
 	if G == null:
 		return
 	var s := _vs()
+	if M.dmg_fx > 0.0:
+		_vignette(s, Color(1.0, 0.08, 0.2), M.dmg_fx * 0.85, 140.0 * K)
+	if nova_fx > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, s), Color(0.6, 0.3, 1.0, nova_fx * 0.35))
+		nova_fx = maxf(0.0, nova_fx - get_process_delta_time() * 1.5)
+	if M.flash_fx > 0.0:
+		var fk: float = minf(1.0, M.flash_fx)
+		draw_rect(Rect2(Vector2.ZERO, s), Color(1.0, 0.78, 0.35, fk * 0.4))
+		draw_circle(s / 2.0, s.x * 0.45, Color(1.0, 0.98, 0.9, fk * 0.6))
+		draw_circle(s / 2.0, s.x * 0.25, Color(1.0, 1.0, 1.0, fk * 0.5))
+		M.flash_fx = maxf(0.0, M.flash_fx - get_process_delta_time() * 1.2)
 	# ---- Lebensbalken (Metallrahmen) ----
 	var w := minf(s.x * 0.44, 500.0 * K)
 	var x0 := (s.x - w) / 2.0
@@ -173,6 +226,57 @@ func _draw() -> void:
 		var fh := (by1 - by0 - 8.0 * K) * bk
 		draw_rect(Rect2(bx + 4.0 * K, by1 - 4.0 * K - fh, (fw - 8.0 * K) * 0.5, fh), Color("#ff7a6a"))
 		draw_rect(Rect2(bx + 4.0 * K + (fw - 8.0 * K) * 0.5, by1 - 4.0 * K - fh, (fw - 8.0 * K) * 0.5, fh), Color("#c80a0a"))
+	# ---- Pfeile zu Gegnern außerhalb des Bildes ----
+	var cam: Camera3D = M.cam
+	var na := 0
+	if G.state == "play" and cam != null:
+		for e in G.enemies:
+			if na >= 8:
+				break
+			if not e.alive or e.get("env", false) or e.has("boss"):
+				continue
+			var wp: Vector3 = e.get("wp", Vector3.ZERO)
+			var behind := cam.is_position_behind(wp)
+			var sp := cam.unproject_position(wp)
+			var nx := (sp.x / s.x) * 2.0 - 1.0
+			var ny := -((sp.y / s.y) * 2.0 - 1.0)
+			if behind:
+				nx = -nx
+				ny = -ny
+			if not behind and absf(nx) < 0.95 and absf(ny) < 0.95:
+				continue
+			var ang := atan2(ny, nx)
+			var c := Vector2(s.x / 2.0 + cos(ang) * s.x * 0.44, s.y / 2.0 - sin(ang) * s.y * 0.4)
+			var dir := Vector2(cos(ang), -sin(ang))
+			var nrm := Vector2(-dir.y, dir.x)
+			var L := 18.0 * K
+			var Wd := 9.0 * K
+			draw_colored_polygon(PackedVector2Array([c + dir * L * 0.5, c - dir * L * 0.5 + nrm * Wd, c - dir * L * 0.5 - nrm * Wd]), Color(1.0, 0.23, 0.36, 0.35))
+			draw_colored_polygon(PackedVector2Array([c + dir * L * 0.42, c - dir * L * 0.42 + nrm * Wd * 0.8, c - dir * L * 0.42 - nrm * Wd * 0.8]), Color(1.0, 0.27, 0.35, 0.9))
+			na += 1
+		# Lebensbalken über angeschlagenen, zähen Gegnern
+		for e in G.enemies:
+			if not e.alive or e.has("boss") or float(e.maxhp) < 4.0 or float(e.hp) >= float(e.maxhp):
+				continue
+			var wp2: Vector3 = e.get("wp", Vector3.ZERO)
+			if cam.is_position_behind(wp2):
+				continue
+			var sp2 := cam.unproject_position(wp2) - Vector2(0, 26.0 * K)
+			var bw := 34.0 * K
+			draw_rect(Rect2(sp2 - Vector2(bw / 2.0, 0), Vector2(bw, 4.0 * K)), Color(0, 0, 0, 0.6))
+			var hk := clampf(float(e.hp) / float(e.maxhp), 0.0, 1.0)
+			draw_rect(Rect2(sp2 - Vector2(bw / 2.0, 0), Vector2(bw * hk, 4.0 * K)), Color("#ff5a3a").lerp(Color("#ffd040"), hk))
+	# ---- Punkte-Einblendungen ----
+	var dtp := get_process_delta_time()
+	for i in range(pops.size() - 1, -1, -1):
+		var pp: Dictionary = pops[i]
+		pp.t += dtp
+		var k: float = pp.t / pp.life
+		if k >= 1.0:
+			pops.remove_at(i)
+			continue
+		var pc: Color = pp.col
+		_text(pp.txt, pp.p - Vector2(0, k * 36.0 * K), int(pp.fs), Color(pc.r, pc.g, pc.b, 1.0 - k * k), HORIZONTAL_ALIGNMENT_CENTER, -1, true)
 	# ---- Zielfeld ----
 	var ac := aim_center()
 	var ar := 64.0 * K

@@ -143,10 +143,10 @@ func show_main() -> void:
 	var ng := _sbtn("N E U E S   S P I E L", func(): M.start_game(int(s.get("world", 0))), Color(0.47, 0.86, 1.0), Color(0.75, 0.95, 1.0), Color(0.04, 0.08, 0.14), 310 * K, 56 * K, int(22 * K), Color(0.37, 0.89, 1.0, 0.35))
 	ng.position = Vector2(cx - 155 * K, 233 * K)
 	root.add_child(ng)
-	var hg := _sbtn("🔧  H A N G A R\n◆ %d KRISTALLE · UPGRADES" % int(s.get("cr", 0)), show_hangar, Color(1.0, 0.76, 0.3), Color(1.0, 0.88, 0.55), Color(0.2, 0.1, 0.02), 362 * K, 76 * K, int(17 * K), Color(1.0, 0.7, 0.2, 0.3))
+	var hg := _sbtn("⚒  H A N G A R\n◆ %d KRISTALLE · UPGRADES" % int(s.get("cr", 0)), show_hangar, Color(1.0, 0.76, 0.3), Color(1.0, 0.88, 0.55), Color(0.2, 0.1, 0.02), 362 * K, 76 * K, int(17 * K), Color(1.0, 0.7, 0.2, 0.3))
 	hg.position = Vector2(cx - 181 * K, 309 * K)
 	root.add_child(hg)
-	var small := [["🏆  REKORDE", show_scores], ["📖  ANLEITUNG", show_help], ["⚙  OPTIONEN", show_settings], ["🛠  ENTWICKLER", show_worlds]]
+	var small := [["★  REKORDE", show_scores], ["?  ANLEITUNG", show_help], ["⚙  OPTIONEN", show_settings], ["✦  ENTWICKLER", show_worlds]]
 	for i in 4:
 		var sb := _sbtn(small[i][0], small[i][1], Color(0.03, 0.12, 0.18, 0.55), Color(0.37, 0.89, 1.0, 0.45), Color(0.7, 0.9, 1.0), 252 * K, 44 * K, int(14 * K), Color(0, 0, 0, 0), 10)
 		sb.position = Vector2(cx - 258 * K + (i % 2) * 264 * K, 398 * K + (i / 2) * 54 * K)
@@ -240,7 +240,7 @@ func show_hangar() -> void:
 
 # ---------- Weltauswahl ----------
 func show_worlds() -> void:
-	var v := _frame("🛠 ENTWICKLER-MODUS", 1000, 660)
+	var v := _frame("ENTWICKLER-MODUS", 1000, 660)
 	v.add_child(lab("WELT WÄHLEN · TESTLÄUFE ZÄHLEN NICHT FÜR HIGHSCORE/SPEICHERSTAND", 15, Color(0.62, 0.78, 0.88)))
 	var tg := HBoxContainer.new()
 	tg.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -248,10 +248,10 @@ func show_worlds() -> void:
 	v.add_child(tg)
 	var endless: bool = M.get_meta_val("dev_endless", false)
 	var god: bool = M.get_meta_val("dev_god", false)
-	tg.add_child(btn("♾ ENDLOS: " + ("AN" if endless else "AUS"), func():
+	tg.add_child(btn("∞ ENDLOS: " + ("AN" if endless else "AUS"), func():
 		M.put_meta_val("dev_endless", not endless)
 		show_worlds(), 300, 50, 18))
-	tg.add_child(btn("🛡 UNVERWUNDBAR: " + ("AN" if god else "AUS"), func():
+	tg.add_child(btn("UNVERWUNDBAR: " + ("AN" if god else "AUS"), func():
 		M.put_meta_val("dev_god", not god)
 		show_worlds(), 340, 50, 18))
 	var g := GridContainer.new()
@@ -289,7 +289,7 @@ func show_settings() -> void:
 		M.put_meta_val("gfx", order[(order.find(gm) + 1) % 4])
 		show_settings()))
 	var aa: bool = s.get("auto", false)
-	c.add_child(btn("🎯 AUTO-ZIELEN: " + ("AN" if aa else "AUS"), func():
+	c.add_child(btn("◎ AUTO-ZIELEN: " + ("AN" if aa else "AUS"), func():
 		M.put_save("auto", not aa)
 		show_settings()))
 	c.add_child(btn("SCHWIERIGKEIT: " + DIFFS[dif], func():
@@ -322,7 +322,7 @@ ENERGIEWÜRFEL: Alle einer Reihe einsammeln gibt Kristalle für den Hangar.""", 
 
 # ---------- Bestenliste ----------
 func show_scores() -> void:
-	var v := _frame("🏆 HIGHSCORES", 640, 600)
+	var v := _frame("★ HIGHSCORES", 640, 600)
 	var hs: Array = M.get_meta_val("hst", [])
 	var txt := ""
 	for i in mini(10, hs.size()):

@@ -64,13 +64,16 @@ func kill_enemy(e: Dictionary, by_ram: bool) -> void:
 		sp_meter = minf(100, sp_meter + (3.0 if e.has("boss") else 5.0))
 
 func damage_player(d: float, force := false) -> void:
+	if M.get_meta_val("dev_god", false):
+		M.shield_fx = 1.0
+		return
 	var h0: float = M.hull + M.shield
 	super.damage_player(d, force)
 	st.dmg += maxf(0, h0 - (M.hull + M.shield))
 
 # ---------- Rettungsmission ----------
 func make_ally() -> Node3D:
-	var g: Node3D = M.build_ship_model(Color(0.2, 0.75, 0.38))
+	var g: Node3D = M.assets.model("ally") if M.assets.has_model("ally") else M.build_ship_model(Color(0.2, 0.75, 0.38))
 	M.add_child(g)
 	return g
 
@@ -240,6 +243,11 @@ func build_wave(n: int) -> Array:
 # ---------- Auswertung + Warp ----------
 func world_cleared() -> void:
 	if state != "play":
+		return
+	if M.get_meta_val("dev_endless", false):
+		# Endlos-Modus: in derselben Welt weiterfliegen, Wellen werden härter
+		banner("SEKTOR GESICHERT", "ENDLOS-MODUS – WEITER GEHT'S", true)
+		give_crystals(5)
 		return
 	var acc := int(round(float(st.hits) / maxf(1, st.shots) * 100))
 	var m := 1
