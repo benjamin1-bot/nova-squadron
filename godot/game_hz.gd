@@ -716,36 +716,49 @@ func _world_events(dt: float) -> void:
 			e.vy = rand(-2, 2)
 			e.vz = M.speed * 0.85
 		"icefall":
-			ev_t = rand(1.4, 2.4)
-			for i in 2:
-				var icem := pbr(Color(0.6, 0.9, 1.0), 0.1, 0.12, Color(0.05, 0.3, 0.5), 0.5)
-				var g := Node3D.new()
-				g.add_child(mk("cone", icem, 2.2, 9, 2.2, 0, 0, 0, PI))
-				var e := add_enemy("thrown", g, {"hp": 3.0, "maxhp": 3.0, "radius": 2.2, "score": 50, "collide": 24.0, "env": true})
-				e.x = clampf(M.ship_x + rand(-12, 12), -BX, BX)
-				e.y = BY + 22
-				e.z = rand(-110, -70)
-				e.vy = -rand(14, 20)
-				e.vz = M.speed * 0.75
-				e.spin = Vector3(0, rand(-1, 1), 0)
-		"eruption":
-			ev_t = rand(1.6, 2.6)
-			var x := rand(-BX * 0.8, BX * 0.8)
-			for i in 4:
-				later(i * 0.12, func():
+			ev_t = rand(2.2, 3.2)
+			# Eiszapfen brechen sichtbar von einem Eisüberhang über der Bahn ab
+			var s_src: float = M.s + 300.0
+			M.world.spawn_ice_ledge(s_src)
+			var wait: float = (300.0 - 85.0) / maxf(10.0, M.speed)
+			for i in 3:
+				var dx := rand(-12, 12)
+				later(wait + i * 0.15, func():
+					if state != "play":
+						return
 					var g := Node3D.new()
-					g.add_child(mk("sphere", bm(Color(1.0, 0.45, 0.1), 3.0), 1.3, 1.3, 1.3))
+					g.add_child(mk("cone", M.assets.mat("M2.ice"), 2.2, 9, 2.2, 0, 0, 0, PI))
+					var e := add_enemy("thrown", g, {"hp": 3.0, "maxhp": 3.0, "radius": 2.2, "score": 50, "collide": 24.0, "env": true})
+					e.x = clampf(M.ship_x + dx, -BX, BX)
+					e.y = BY + 20
+					e.z = -(s_src - M.s)
+					e.vy = -rand(16, 22)
+					e.vz = M.speed
+					e.spin = Vector3(0, rand(-1, 1), 0))
+		"eruption":
+			ev_t = rand(2.2, 3.2)
+			# Lava schießt sichtbar aus einem glühenden Schlot im Boden
+			var x := rand(-BX * 0.8, BX * 0.8)
+			var s_v: float = M.s + 260.0
+			var top: float = M.world.spawn_lava_vent(s_v, x)
+			var wait2: float = (260.0 - 75.0) / maxf(10.0, M.speed)
+			later(wait2 - 0.3, func(): toast("AUSBRUCH!", Color(1.0, 0.5, 0.25)))
+			for i in 4:
+				later(wait2 + i * 0.12, func():
+					if state != "play":
+						return
+					var g := Node3D.new()
+					g.add_child(mk("sphere", M.assets.mat("M2.lava") if M.assets.info.has("M2.lava") else bm(Color(1.0, 0.45, 0.1), 3.0), 1.3, 1.3, 1.3))
 					g.add_child(glow(Color(1.0, 0.38, 0.06), 7, 0.9))
 					var e := add_enemy("thrown", g, {"hp": 2.0, "maxhp": 2.0, "radius": 1.6, "score": 30, "collide": 18.0, "env": true})
-					e.x = x + rand(-3, 3)
-					e.y = -BY - 10
-					e.z = rand(-80, -60)
+					e.x = x + rand(-1.5, 1.5)
+					e.y = top
+					e.z = -(s_v - M.s)
 					e.vx = rand(-4, 4)
-					e.vy = rand(20, 28)
-					e.vz = M.speed * 0.7
+					e.vy = rand(22, 30)
+					e.vz = M.speed
 					e.grav = 14.0
 					e.spin = Vector3.ZERO)
-			toast("AUSBRUCH!", Color(1.0, 0.5, 0.25))
 		"crystalring":
 			ev_t = rand(5, 7)
 			var a0 := rand(0, 6)

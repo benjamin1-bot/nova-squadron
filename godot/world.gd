@@ -23,6 +23,7 @@ var ground_mat: StandardMaterial3D
 var water_mat: StandardMaterial3D
 var lava_mat: StandardMaterial3D
 var grid_mat: StandardMaterial3D
+var floe_mat: StandardMaterial3D
 var rng := RandomNumberGenerator.new()
 var BX := 22.0
 var BY := 13.0
@@ -263,6 +264,24 @@ func spawn_ground(s: float) -> void:
 		var wy := gy + float(sf.get("waterY", 0.4))
 		var wm := _plane(s, wd, ln, 4, 15, func(x, sa): return wy, null)
 		_add_static(_mesh_node(wm, water_mat), s + ln / 2.0, s - ln / 2.0)
+		if str(HW.get("gmat", "")) == "ice":
+			# Eisschollen auf dem Wasser
+			if floe_mat == null:
+				floe_mat = StandardMaterial3D.new()
+				floe_mat.albedo_color = Color.hex(0xe6f4ffff)
+				floe_mat.emission_enabled = true
+				floe_mat.emission = Color.hex(0x0c2a44ff)
+				floe_mat.roughness = 0.6
+				floe_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+			var tr: Transform3D = M.frame(s)
+			for i in 9:
+				var r := rng.randf_range(2.0, 6.5)
+				var fl := _mesh_node(spire_mesh(), floe_mat)
+				var fx := rng.randf_range(-wd / 2.0, wd / 2.0)
+				var fz := rng.randf_range(-ln / 2.0, ln / 2.0)
+				var ft: Transform3D = M.frame(s - fz)
+				fl.transform = Transform3D(ft.basis * Basis.from_euler(Vector3(0, rng.randf_range(0, 6), 0)) * Basis.from_scale(Vector3(r, r * 0.12, r * rng.randf_range(0.6, 1.1))), ft.origin + ft.basis.x * fx + ft.basis.y * (wy + 0.15))
+				_add_static(fl, s + ln / 2.0, s - ln / 2.0)
 	if sf.has("grid"):
 		var grp := Node3D.new()
 		var bx := BoxMesh.new()
@@ -711,6 +730,7 @@ func apply_env() -> void:
 	env.glow_intensity = minf(0.85, float(HW.get("bloom", 0.45)) * 1.4 + 0.1) * 1.4
 	_build_sky()
 	_build_weather()
+	build_pano()
 	if mood != "tag" or weather != "":
 		var txt := ""
 		if sf != null and mood != "tag":
@@ -877,6 +897,9 @@ func update_sky(dt: float) -> void:
 		motes_p.global_transform = M.frame(M.s + 120.0)
 	if sky_root != null and M.cam != null:
 		sky_root.global_position = M.cam.global_position
+	if pano != null and M.cam != null:
+		var cp: Vector3 = M.cam.global_position
+		pano.global_position = Vector3(cp.x, cp.y - (BY + 8.0) - 20.0, cp.z)
 	if weather_p != null:
 		var tr: Transform3D = M.frame(M.s + 30.0)
 		weather_p.global_position = tr.origin + tr.basis.y * (18.0 if weather == "regen" else 25.0)
@@ -1244,3 +1267,216 @@ func _fire_spore(sg: Dictionary, z: float) -> void:
 	e.vy = d.y * v
 	e.vz = M.speed
 	e.spin = Vector3(2, 3, 0)
+
+# ---------------- sichtbare Quellen für Welt-Ereignisse ----------------
+## Eisüberhang quer über der Bahn, von dem die Eiszapfen abbrechen
+func spawn_ice_ledge(s: float) -> void:
+	var g := Node3D.new()
+	var y := BY + 26.0
+	var bar := _mesh_node(spire_mesh(), M.assets.mat("M2.iceRock"))
+	bar.basis = Basis.from_euler(Vector3(0, 0, PI / 2.0)) * Basis.from_scale(Vector3(7.0, (BX + 40.0) * 2.0, 6.0))
+	bar.position = Vector3(0, y + 2.0, 0)
+	g.add_child(bar)
+	for sd in [-1.0, 1.0]:
+		var leg := _mesh_node(spire_mesh(), M.assets.mat("M2.iceRock"))
+		leg.basis = Basis.from_scale(Vector3(9.0, y + BY + 14.0, 8.0))
+		leg.position = Vector3(sd * (BX + 26.0), (y - BY - 8.0) / 2.0 - 4.0, 0)
+		g.add_child(leg)
+	for i in 9:
+		var ic := _mesh_node(_crystal_mesh(), M.assets.mat("M2.ice"))
+		var h := rng.randf_range(3.0, 7.0)
+		ic.basis = Basis.from_euler(Vector3(PI, 0, 0)) * Basis.from_scale(Vector3(1.6, h, 1.6))
+		ic.position = Vector3(rng.randf_range(-BX, BX), y - h * 0.5, rng.randf_range(-2, 2))
+		g.add_child(ic)
+	g.transform = M.frame(s)
+	_add_static(g, s + 20.0, s - 20.0)
+
+## glühender Lavaschlot im Boden, aus dem die Lavabrocken schießen
+func spawn_lava_vent(s: float, x: float) -> float:
+	var gy := ground_y(x, s)
+	var g := Node3D.new()
+	var cone := CylinderMesh.new()
+	cone.top_radius = 2.6
+	cone.bottom_radius = 6.5
+	cone.height = 4.0
+	var cm := _mesh_node(cone, M.assets.mat("M.rock2"))
+	cm.position.y = 1.0
+	g.add_child(cm)
+	var mouth := CylinderMesh.new()
+	mouth.top_radius = 2.3
+	mouth.bottom_radius = 2.3
+	mouth.height = 0.3
+	var mm := _mesh_node(mouth, _unshaded(Color(1.0, 0.45, 0.1) * 1.6))
+	mm.position.y = 3.05
+	g.add_child(mm)
+	var gl: Node3D = M.assets.glow(Color.hex(0xff6010ff), 12.0, 0.8)
+	gl.position.y = 4.0
+	g.add_child(gl)
+	var ol := OmniLight3D.new()
+	ol.light_color = Color(1.0, 0.45, 0.15)
+	ol.light_energy = 2.0
+	ol.omni_range = 30.0
+	ol.position.y = 6.0
+	g.add_child(ol)
+	var tr: Transform3D = M.frame(s)
+	g.transform = Transform3D(tr.basis, tr.origin + tr.basis.x * x + tr.basis.y * gy)
+	_add_static(g, s + 20.0, s - 20.0)
+	return gy + 3.0
+
+# ---------------- Panorama am Horizont (rebuildPano) ----------------
+var pano: Node3D
+func hsh(i: float) -> float:
+	var x := sin(i * 127.1) * 43758.5
+	return x - floorf(x)
+
+func mountain_mesh(rad: float, hgt: float, seed: float, pal: Dictionary, fog_c: Color, fogk: float) -> ArrayMesh:
+	var rings := 14
+	var segs := 24
+	var grid: Array = []
+	for r in rings + 1:
+		var t := float(r) / rings
+		var row: Array = []
+		for k in segs:
+			var a := float(k) / segs * TAU
+			var ridge := 1.0 + 0.32 * N2(cos(a) * 60.0 * 0.012, sin(a) * 60.0 * 0.012, 0, 1, seed)
+			var radius := rad * pow(t, 0.92) * ridge
+			var bx := cos(a) * radius
+			var bz := sin(a) * radius
+			var y := hgt * pow(1.0 - t, 1.25)
+			y += N2(bx, y, bz, 0.012, seed) * hgt * 0.14 * (1.0 - t * 0.5)
+			y += N2(bx, y, bz, 0.06, seed + 13.0) * hgt * 0.025
+			var x := bx + N2(bz, y, 0, 0.012, seed) * rad * 0.05 * t
+			var z := bz + N2(y, bx, 0, 0.012, seed + 3.0) * rad * 0.05 * t
+			var elev := clampf(y / hgt, 0.0, 1.2)
+			var e := elev + N2(bx, y * 1.5, bz, 0.018, seed + 7.0) * 0.22 + N2(bx, y, bz, 0.06, seed + 13.0) * 0.07
+			var c := col(pal.base).lerp(col(pal.base2), N2(bx * 2.0, bz * 2.0, 0, 0.018, seed + 7.0) * 0.5 + 0.5)
+			c = c.lerp(col(pal.mid), _smq(0.22, 0.38, e) * 0.6)
+			var ca := col(pal.rock).lerp(col(pal.rock2), N2(bx, y, bz, 0.06, seed + 13.0) * 0.5 + 0.5)
+			c = c.lerp(ca, _smq(0.34, 0.6, e))
+			if hgt > float(pal.snowH):
+				c = c.lerp(col(pal.snow), _smq(0.8, 0.95, e + 0.05 * N2(bx, y, bz, 0.06, seed + 13.0)))
+			c = c.lerp(fog_c, fogk)
+			row.append([Vector3(x, y, z), c])
+		grid.append(row)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	for r in rings:
+		for k in segs:
+			var k2 := (k + 1) % segs
+			var A: Array = grid[r][k]
+			var Bv: Array = grid[r][k2]
+			var C: Array = grid[r + 1][k]
+			var D: Array = grid[r + 1][k2]
+			for v in [A, C, Bv, Bv, C, D]:
+				st.set_color(v[1])
+				st.add_vertex(v[0])
+	st.generate_normals()
+	return st.commit()
+
+var _mount_mat: StandardMaterial3D
+func mount_mat() -> StandardMaterial3D:
+	if _mount_mat == null:
+		_mount_mat = StandardMaterial3D.new()
+		_mount_mat.vertex_color_use_as_albedo = true
+		_mount_mat.roughness = 0.95
+		_mount_mat.disable_fog = true
+		_mount_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+		_mount_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _mount_mat
+
+func _mountain_ring(pal_key_s: String, n: int, rmin: float, rmax: float, hmin: float, hmax: float, rads: Vector2, caps := false) -> void:
+	var pal: Dictionary = MPAL[pal_key_s]
+	var fog_c := MC(HW.fog)
+	for i in n:
+		var a := (i + rng.randf_range(-0.3, 0.3)) / n * TAU
+		var d := rng.randf_range(rmin, rmax)
+		var hgt := rng.randf_range(hmin, hmax)
+		var rad := hgt * rng.randf_range(rads.x, rads.y)
+		var f := 0.12 + (d - rmin) / (rmax - rmin) * 0.15
+		var mi := _mesh_node(mountain_mesh(rad, hgt, i * 17.0 + rng.randf_range(0, 99), pal, fog_c, f), mount_mat())
+		mi.position = Vector3(cos(a) * d, -30.0, sin(a) * d)
+		mi.rotation.y = rng.randf_range(0, 6.28)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pano.add_child(mi)
+		if caps:
+			var sp := SphereMesh.new()
+			sp.radius = 0.5
+			sp.height = 1.0
+			sp.radial_segments = 12
+			sp.rings = 6
+			var cm := StandardMaterial3D.new()
+			cm.albedo_color = Color.hex(0x3a9a3aff).lerp(fog_c, 0.2)
+			cm.disable_fog = true
+			cm.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+			var cap := _mesh_node(sp, cm)
+			cap.scale = Vector3(rad * 2.3, hgt * 0.14, rad * 2.1)
+			cap.position = Vector3(mi.position.x, -30.0 + hgt * 0.93, mi.position.z)
+			pano.add_child(cap)
+
+func _pano_layer(type: String, R: float, hmul: float, c_top: Color, fog_c: Color, mix: float, seed: float) -> void:
+	var N := 360
+	var top := c_top.lerp(fog_c, mix)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts: Array = []
+	for i in N + 1:
+		var t := float(i) / N
+		var a := t * TAU
+		var h := 0.0
+		if type == "dune":
+			h = 0.25 + 0.18 * sin(a * 6.0 + seed) + 0.12 * sin(a * 17.0 + seed * 2.0) + 0.06 * sin(a * 43.0)
+		elif type == "city":
+			var b := floorf(t * 220.0)
+			h = 0.15 + hsh(b + seed) * 0.9 * (1.0 if hsh(b * 7.0 + seed) > 0.3 else 0.4)
+		elif type == "mush":
+			var b2 := floorf(t * 40.0)
+			var u := t * 40.0 - b2
+			var w := 0.25 + hsh(b2 + seed) * 0.3
+			h = 0.2 + ((0.5 + hsh(b2 * 3.0 + seed) * 0.7) * sqrt(maxf(0.0, 1.0 - pow((u - 0.5) / (w * 0.5), 2.0))) if absf(u - 0.5) < w * 0.5 else 0.1)
+		h *= hmul
+		pts.append([Vector3(cos(a) * R, -260.0, sin(a) * R), Vector3(cos(a) * R, h, sin(a) * R)])
+	for i in N:
+		var p0: Array = pts[i]
+		var p1: Array = pts[i + 1]
+		for v in [[p0[0], fog_c], [p1[0], fog_c], [p0[1], top], [p0[1], top], [p1[0], fog_c], [p1[1], top]]:
+			st.set_color(v[1])
+			st.add_vertex(v[0])
+	var m := _unshaded(Color.WHITE)
+	m.vertex_color_use_as_albedo = true
+	pano.add_child(_mesh_node(st.commit(), m))
+
+func build_pano() -> void:
+	if sf == null or not HW.has("pano"):
+		return
+	pano = Node3D.new()
+	M.add_child(pano)
+	var t := str(HW.pano)
+	var fog_c := MC(HW.fog)
+	var sd := rng.randf_range(1, 50)
+	var base := col(sf.get("high", 0x555555))
+	var mid := col(sf.get("mid", sf.get("high", 0x555555)))
+	var tall := 420.0 if t == "berg" else (360.0 if t == "volcano" else (300.0 if t == "city" else (260.0 if t == "mush" else (200.0 if t == "stack" else 160.0))))
+	if t == "berg":
+		_mountain_ring("ice", 38, 1150, 1600, 230, 640, Vector2(0.8, 1.1))
+		return
+	if t == "stack":
+		_mountain_ring("stack", 46, 1100, 1600, 180, 420, Vector2(0.28, 0.4), true)
+		return
+	if t == "volcano":
+		_mountain_ring("lava", 38, 1150, 1600, 230, 640, Vector2(0.8, 1.1))
+		for i in 10:
+			var a := rng.randf() * TAU
+			var l: Node3D = M.assets.glow(Color.hex(0xff5010ff), rng.randf_range(80, 160), 0.5)
+			l.position = Vector3(cos(a) * 1500.0, rng.randf_range(300, 520), sin(a) * 1500.0)
+			pano.add_child(l)
+		return
+	_pano_layer(t, 1750.0, tall * 1.25, Color.hex(0x181828ff) if t == "city" else base, fog_c, 0.45, sd)
+	_pano_layer(t, 1300.0, tall * 0.8, Color.hex(0x10101cff) if t == "city" else mid, fog_c, 0.3, sd + 7.0)
+	if t == "city":
+		for i in 260:
+			var a := rng.randf() * TAU
+			var R := rng.randf_range(1300, 1700)
+			var l: Node3D = M.assets.glow([Color.hex(0xff30c0ff), Color.hex(0x30e0ffff), Color.hex(0xffe080ff), Color.WHITE][rng.randi() % 4], rng.randf_range(4, 9), 0.9)
+			l.position = Vector3(cos(a) * R, rng.randf_range(-40, 200), sin(a) * R)
+			pano.add_child(l)
