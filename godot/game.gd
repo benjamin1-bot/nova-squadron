@@ -1436,17 +1436,58 @@ func hit_enemy(e: Dictionary, dmg: float, at: Vector3) -> void:
 		return
 	e.hp -= dmg
 	e.flash = 1.0
+	_hit_blink(e, true)
 	M.audio.sfx("hit", -6.0, 0.15, 0.05)
-	sparks(at, Color(1.0, 0.75, 0.4), 5)
+	sparks(at, Color(1.0, 0.75, 0.4), 8)
+	# kurzer Einschlagblitz
+	var hf := glow(Color(1.0, 0.85, 0.6), 2.2, 0.9)
+	M.add_child(hf)
+	hf.global_position = at
+	fxs.append({"n": hf, "t": 0.0, "life": 0.09, "k": "flash", "v": Vector3.ZERO, "s0": 2.2, "s1": 3.5})
 	if has_method("on_boss_hit") and e.has("boss"):
 		call("on_boss_hit", e, dmg)
 	if e.hp <= 0:
 		kill_enemy(e, false)
 
+## Treffer: Gegner blinkt kurz weiß auf (Overlay auf allen Meshes)
+var _blink_mat: StandardMaterial3D
+func _hit_blink(e: Dictionary, on: bool) -> void:
+	if not is_instance_valid(e.get("node")):
+		return
+	if _blink_mat == null:
+		_blink_mat = StandardMaterial3D.new()
+		_blink_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_blink_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_blink_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_blink_mat.albedo_color = Color(1.0, 0.95, 0.85, 0.75)
+	if not e.has("meshes"):
+		var arr := []
+		_find_meshes(e.node, arr)
+		e["meshes"] = arr
+	for mi in e.meshes:
+		if is_instance_valid(mi):
+			var gm: Material = (mi as GeometryInstance3D).material_override
+			# Leuchtquads (additiv, Billboards) nicht übermalen
+			if gm is StandardMaterial3D and (gm as StandardMaterial3D).blend_mode == BaseMaterial3D.BLEND_MODE_ADD:
+				continue
+			(mi as GeometryInstance3D).material_overlay = _blink_mat if on else null
+	e["blink"] = on
+	if on:
+		_blinks.append([e, 0.07])
+
+var _blinks: Array = []
+func _find_meshes(n: Node, out: Array) -> void:
+	if n is MeshInstance3D:
+		out.append(n)
+	for c in n.get_children():
+		_find_meshes(c, out)
+
 func kill_enemy(e: Dictionary, by_ram: bool) -> void:
 	if not e.alive:
 		return
 	e.alive = false
+	if e.get("blink", false):
+		_hit_blink(e, false)
 	var big: float = clampf(e.radius / 2.0, 0.6, 3.0)
 	boom(e.wp, big)
 	if not by_ram and not e.env or e.type == "asteroid":
@@ -1541,13 +1582,13 @@ func boom(pos: Vector3, size: float, inh := 0.8) -> void:
 		var spd := rand(6, 22) * sqrt(size)
 		var v := tr.basis.x * sq * cos(th) * spd + tr.basis.y * u * spd + fw * sq * sin(th) * spd
 		fxs.append({"n": d, "t": 0.0, "life": rand(1.0, 2.2), "k": "deb", "v": v, "b": base, "spin": Vector3(rand(-9, 9), rand(-9, 9), rand(-9, 9)), "cs": cs, "fire": rng.randf() < 0.45, "et": 0.0})
-	if size >= 1.2:
+	if size >= 0.5:
 		var ring := MeshInstance3D.new()
 		ring.mesh = shapes.quad
 		ring.material_override = glow_mat(Color(1.0, 0.78, 0.56), 0.9, true)
 		M.add_child(ring)
 		ring.global_position = pos
-		fxs.append({"n": ring, "t": 0.0, "life": 0.55, "k": "ring", "v": base, "s0": 1.0, "s1": 1.0 + 14.0 * size})
+		fxs.append({"n": ring, "t": 0.0, "life": 0.55, "k": "ring", "v": base, "s0": 1.0, "s1": 1.0 + (14.0 if size >= 1.2 else 9.0) * size})
 	var dist: float = pos.distance_to(w_of(M.ship_x, M.ship_y, 0))
 	if dist < 90.0 and state == "play":
 		var rk := (1.0 - dist / 90.0) * minf(1.0, size * 0.35)
@@ -1571,24 +1612,29 @@ func _ex_flash(pos: Vector3, size: float) -> void:
 	l.global_position = pos
 	l.light_energy = minf(6.0, 2.5 * size) * 1.4
 
+var _burst_q := {}
 ## Funkenwolke mit geerbter Geschwindigkeit (CPU-Partikel, lokale Koordinaten, Emitter fliegt mit)
 func _burst(pos: Vector3, base: Vector3, n: int, size: float, cols: Array, sz: Vector2, life: Vector2, spd: Vector2, drag: float, add: bool) -> void:
 	var p := CPUParticles3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2.ONE
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	if add:
-		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.vertex_color_use_as_albedo = true
-	m.disable_fog = true
-	m.albedo_texture = M.assets.tex("glowTex")
-	if add:
-		m.albedo_color = Color(1.5, 1.5, 1.5)
-	q.material = m
-	p.mesh = q
+	var ak := "a" if add else "n"
+	if not _burst_q.has(ak):
+		var q := QuadMesh.new()
+		q.size = Vector2.ONE
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		if add:
+			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		m.vertex_color_use_as_albedo = true
+		m.disable_fog = true
+		m.albedo_texture = M.assets.tex("glowTex")
+		if add:
+			m.albedo_color = Color(1.5, 1.5, 1.5)
+
+		q.material = m
+		_burst_q[ak] = q
+	p.mesh = _burst_q[ak]
 	p.amount = maxi(2, n)
 	p.one_shot = true
 	p.explosiveness = 1.0
@@ -1626,10 +1672,14 @@ func _burst(pos: Vector3, base: Vector3, n: int, size: float, cols: Array, sz: V
 	p.emitting = true
 	fxs.append({"n": p, "t": 0.0, "life": life.y + 0.2, "k": "mover", "v": base})
 
+var _spark_mats := {}
 func sparks(pos: Vector3, col: Color, n: int) -> void:
 	var p := CPUParticles3D.new()
 	p.mesh = shapes.box
-	var m := bm(col, 4.0)
+	var ck := col.to_html()
+	if not _spark_mats.has(ck):
+		_spark_mats[ck] = bm(col, 4.0)
+	var m: StandardMaterial3D = _spark_mats[ck]
 	p.material_override = m
 	p.amount = maxi(2, n)
 	p.one_shot = true
@@ -1670,6 +1720,13 @@ func glow_smoke_mat() -> StandardMaterial3D:
 	return _smoke_mat
 
 func _update_fx(dt: float) -> void:
+	for bi in range(_blinks.size() - 1, -1, -1):
+		_blinks[bi][1] -= dt
+		if _blinks[bi][1] <= 0.0:
+			var be: Dictionary = _blinks[bi][0]
+			_blinks.remove_at(bi)
+			if be.get("blink", false):
+				_hit_blink(be, false)
 	for l in _ex_lights:
 		if l.light_energy > 0.0:
 			l.light_energy = maxf(0.0, l.light_energy - dt * l.light_energy * 4.0 - dt * 0.5)
@@ -1723,7 +1780,7 @@ func _update_fx(dt: float) -> void:
 					if f.fire and k < 0.85:
 						f.et -= dt
 						if f.et <= 0.0:
-							f.et = 0.05
+							f.et = 0.085
 							var e := glow([Color("#ffa040"), Color("#ff6a20"), Color("#ffe0a0")][rng.randi() % 3], rand(0.5, 1.0), 0.9)
 							M.add_child(e)
 							e.global_position = n.global_position

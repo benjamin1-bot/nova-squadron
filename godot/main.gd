@@ -117,7 +117,7 @@ const WORLDS := [
 	 "pal": {"base": Color("2a5a82"), "base2": Color("3a7aa6"), "mid": Color("7ab4d8"), "rock": Color("b8daf0"), "rock2": Color("94c2e2"), "snow": Color("f6faff"), "snow_on": true},
 	 "liquid": Color(0.05, 0.22, 0.36), "liquid_glow": 0.0, "liquid_y": -1.0, "floor_off": -3.0, "tname": "EISHÖHLE"},
 	{"name": "LAVAPLANET SURTR", "planet": true, "zenith": Color(0.07, 0.025, 0.02), "horizon": Color(0.5, 0.18, 0.08), "neb1": Color(0.6, 0.2, 0.1),
-	 "fog": Color(0.28, 0.1, 0.05), "fogd": 0.0042, "sun": Color(1.0, 0.78, 0.6), "rock": Color(0.36, 0.29, 0.26), "glow": Color(1.0, 0.45, 0.1),
+	 "fog": Color(0.17, 0.065, 0.04), "fogd": 0.0031, "sun": Color(1.0, 0.78, 0.6), "rock": Color(0.36, 0.29, 0.26), "glow": Color(1.0, 0.45, 0.1),
 	 "pal": {"base": Color("1a1210"), "base2": Color("2a1a14"), "mid": Color("3a2a22"), "rock": Color("4a3a34"), "rock2": Color("5a3020"), "snow": Color("ff6a20"), "snow_on": false},
 	 "liquid": Color(1.0, 0.38, 0.06), "liquid_glow": 2.6, "liquid_y": -1.6, "floor_off": 0.0, "tname": "LAVAHÖHLE"},
 	{"name": "KRISTALLNEBEL", "planet": false, "neb": 0.45, "neb1": Color(0.55, 0.15, 0.6), "neb2": Color(0.8, 0.35, 0.85), "base": Color(0.02, 0.008, 0.05),

@@ -306,7 +306,6 @@ func _from_lib(kind: String, s: float, scl := 1.0, far_x := 0.0) -> void:
 	var src: Node3D = lib_nodes.get(i)
 	if src == null:
 		return
-	var n: Node3D = src.duplicate()
 	var x: float = r.x
 	var y: float = r.dy
 	if far_x > 0.0:
@@ -318,9 +317,92 @@ func _from_lib(kind: String, s: float, scl := 1.0, far_x := 0.0) -> void:
 	var tr: Transform3D = M.frame(s)
 	var rot: Array = r.rot
 	var b := Basis.from_euler(Vector3(rot[0], rot[1], rot[2]), EULER_ORDER_XYZ)
-	n.transform = Transform3D(tr.basis * b * n.transform.basis * Basis.from_scale(Vector3.ONE * scl), tr.origin + tr.basis.x * x + tr.basis.y * y)
+	var wt := Transform3D(tr.basis * b * src.transform.basis * Basis.from_scale(Vector3.ONE * scl), tr.origin + tr.basis.x * x + tr.basis.y * y)
 	var ln: float = float(r.get("len", 0.0))
+	# gleiche Objekte abschnittsweise als MultiMesh zeichnen (ein Zeichenaufruf statt vieler)
+	var parts = _batch_parts(i, src)
+	if parts != null and ln < 1.0:
+		_batch_add(i, s, wt)
+		return
+	var n: Node3D = src.duplicate()
+	n.transform = wt
 	_add_static(n, s + ln + 30.0, s - 30.0)
+
+# ---------------- Dekor-Bündelung (MultiMesh je Abschnitt) ----------------
+const BATCH_LEN := 60.0
+var _bparts := {}      # lib-Index -> Array [[mesh, mat, rel, shadow]] oder null
+var _bpend := {}       # Abschnitt -> {lib-Index: [Transform3D]}
+var _bchunk := -999999
+
+func _batch_parts(i: int, src: Node3D):
+	if _bparts.has(i):
+		return _bparts[i]
+	var out := []
+	var ok := _collect_parts(src, Transform3D.IDENTITY, out, true)
+	_bparts[i] = out if ok and not out.is_empty() else null
+	return _bparts[i]
+
+func _collect_parts(n: Node, rel: Transform3D, out: Array, root: bool) -> bool:
+	var r2 := rel
+	if not root and n is Node3D:
+		r2 = rel * (n as Node3D).transform
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			return false
+		var mat: Material = mi.material_override
+		if mat == null:
+			var nov := 0
+			for si in mi.mesh.get_surface_count():
+				if mi.get_surface_override_material(si) != null:
+					nov += 1
+					mat = mi.get_surface_override_material(si)
+			if nov > 0 and mi.mesh.get_surface_count() > 1:
+				return false
+		out.append([mi.mesh, mat, r2, mi.cast_shadow])
+	elif not root and not (n is Node3D and n.get_class() == "Node3D"):
+		return false
+	for c in n.get_children():
+		if not _collect_parts(c, r2, out, false):
+			return false
+	return true
+
+func _batch_add(i: int, s: float, wt: Transform3D) -> void:
+	var c := int(floor(s / BATCH_LEN))
+	if c > _bchunk:
+		_batch_flush(c)
+		_bchunk = c
+	if not _bpend.has(c):
+		_bpend[c] = {}
+	var d: Dictionary = _bpend[c]
+	if not d.has(i):
+		d[i] = []
+	(d[i] as Array).append(wt)
+
+## alle Abschnitte vor 'upto' zu MultiMesh-Knoten machen
+func _batch_flush(upto: int) -> void:
+	for c in _bpend.keys():
+		if int(c) >= upto:
+			continue
+		var d: Dictionary = _bpend[c]
+		var g := Node3D.new()
+		for i in d.keys():
+			var tfs: Array = d[i]
+			for part in _bparts[i]:
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.mesh = part[0]
+				mm.instance_count = tfs.size()
+				for k in tfs.size():
+					mm.set_instance_transform(k, (tfs[k] as Transform3D) * (part[2] as Transform3D))
+				var mmi := MultiMeshInstance3D.new()
+				mmi.multimesh = mm
+				if part[1] != null:
+					mmi.material_override = part[1]
+				mmi.cast_shadow = part[3]
+				g.add_child(mmi)
+		_add_static(g, (int(c) + 1) * BATCH_LEN + 30.0, int(c) * BATCH_LEN - 30.0)
+		_bpend.erase(c)
 
 func spawn_decor(s: float) -> void:
 	if sf == null:
@@ -482,7 +564,7 @@ func bore_body(o: Dictionary) -> void:
 	var ring_s := func(r: int) -> float: return s0 + (s1 - s0) * r / NR
 	var r0 := 0
 	while r0 < NR:
-		var r1 := mini(NR, r0 + 22)
+		var r1 := mini(NR, r0 + 7)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st.set_smooth_group(-1)
@@ -779,6 +861,9 @@ func apply_env() -> void:
 		weather = "" if wv == null else str(wv)
 	var env: Environment = M.env
 	env.fog_light_color = MC(HW.fog)
+	if str(HW.get("gmat", "")) == "lava":
+		# Lava: dunklerer, dünnerer Dunst – Glut und Basalt sollen sich abheben statt alles rot einzufärben
+		env.fog_light_color = MC(HW.fog).darkened(0.35)
 	var sky: Array = HW.sky
 	var sm := env.sky.sky_material as ShaderMaterial
 	if sm != null:
@@ -1783,8 +1868,12 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 		return p
 	# Felsfarbe: Gestein mit Schichtbändern, Oberseiten bewachsen/verschneit, Höhlenmund abgedunkelt
 	var rcol := func(x: float, y: float, s: float) -> Color:
-		if gm == "ice" or gm == "lava":
+		if gm == "ice":
 			return massif_col(x, y, s, sd)
+		if gm == "lava":
+			# grobes Netz: nur Basalt mit Schichten, keine verschmierten Glutflecken
+			var lb := Color(0.07, 0.058, 0.055).lerp(Color(0.15, 0.1, 0.085), N2(x, y, s, 0.05, sd) * 0.5 + 0.5)
+			return lb.lerp(Color(0.04, 0.035, 0.035), 0.5 + 0.5 * sin(y * 0.8))
 		var c := rk1.lerp(rk2, N2(x, y, s, 0.05, sd) * 0.5 + 0.5)
 		var band := 0.5 + 0.5 * sin(y * 0.75 + N2(x, s, 0.0, 0.03, sd + 1.0) * 2.5)
 		c = c.lerp(c.darkened(0.3), band * 0.45)
@@ -1821,27 +1910,30 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 	var STEP := 5.0
 	var NR := maxi(2, roundi((sh1 - sh0) / STEP))
 	var r0 := 0
+	# Ringe nur einmal berechnen und in kleinen Portionen pro Frame bauen (kein Ruckeln beim Erzeugen)
+	var shell_row := func(r: int) -> Array:
+		var sv := sh0 + (sh1 - sh0) * r / NR
+		var trr: Transform3D = M.frame(sv)
+		var row := []
+		for k in SEG:
+			var o: Vector2 = outer.call(k * TAU / SEG, sv)
+			if o.y < gy - 14.0:
+				o.y = gy - 14.0
+			row.append([trr.origin + trr.basis.x * o.x + trr.basis.y * o.y, rcol.call(o.x, o.y, sv), trr.basis.x * o.x + trr.basis.y * o.y, 0.0])
+		return row
+	var prev: Array = shell_row.call(0)
 	while r0 < NR:
-		var r1 := mini(NR, r0 + 16)
+		var r1 := mini(NR, r0 + 6)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st.set_smooth_group(-1)
 		for r in range(r0, r1):
-			var sa := sh0 + (sh1 - sh0) * r / NR
-			var sb := sh0 + (sh1 - sh0) * (r + 1) / NR
-			var tra: Transform3D = M.frame(sa)
+			var nxt: Array = shell_row.call(r + 1)
 			for k in SEG:
-				var aa := k * TAU / SEG
-				var ab := (k + 1) * TAU / SEG
-				var P := []
-				for q in [[aa, sa], [ab, sa], [aa, sb], [ab, sb]]:
-					var o: Vector2 = outer.call(q[0], q[1])
-					if o.y < gy - 14.0:
-						o.y = gy - 14.0
-					var hint := tra.basis.x * o.x + tra.basis.y * o.y
-					P.append([_w(q[1], o.x, o.y), rcol.call(o.x, o.y, q[1]), hint, 0.0])
-				emit.call(st, [P[0], P[2], P[1]])
-				emit.call(st, [P[1], P[2], P[3]])
+				var k2 := (k + 1) % SEG
+				emit.call(st, [prev[k], nxt[k], prev[k2]])
+				emit.call(st, [prev[k2], nxt[k], nxt[k2]])
+			prev = nxt
 		st.generate_normals()
 		var mi := _mesh_node(st.commit(), mat)
 		_add_static(mi, sh0 + (sh1 - sh0) * r1 / NR + 25.0, sh0 + (sh1 - sh0) * r0 / NR - 70.0)
@@ -1856,9 +1948,10 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 	var cim := func(x: float, y: float, s: float) -> Color:
 		var c: Color = ci.call(x, y, s)
 		var d := minf(s - s0, s1 - s)
-		return c.darkened(0.5 * (1.0 - clampf(d / 35.0, 0.0, 1.0)))
+		# innen insgesamt im Halbdunkel, am Mund tiefer Schatten
+		return c.darkened(0.28 + 0.32 * (1.0 - clampf(d / 35.0, 0.0, 1.0)))
 	while ri < NRi:
-		var ri1 := mini(NRi, ri + 22)
+		var ri1 := mini(NRi, ri + 8)
 		var st2 := SurfaceTool.new()
 		st2.begin(Mesh.PRIMITIVE_TRIANGLES)
 		if not smooth:
@@ -1874,6 +1967,7 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 		_add_static(_mesh_node(st2.commit(), tm), s0 + ln * ri1 / NRi + 20.0, s0 + ln * ri / NRi - 70.0)
 		ri = ri1
 		await get_tree().process_frame
+	_cave_lights(s0, s1, gm, pn)
 	# Stirnwände: Höhlenmund → Felskante, mit Überhang, Schichtstufen und Blockbruch
 	var NL := 12
 	for pair in [[s0, 1.0, sh0], [s1, -1.0, sh1]]:
@@ -1910,6 +2004,8 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 			for k in SEG:
 				row.append(FP.call(k, tt))
 			grid.append(row)
+			if l % 4 == 3:
+				await get_tree().process_frame
 		for l in NL:
 			for k in SEG:
 				var k2 := (k + 1) % SEG
@@ -1925,6 +2021,42 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 			var x := side * rng.randf_range(BX + 12.0, Wh * 0.95)
 			_lib_at(kind, se - dir * rng.randf_range(2.0, 14.0), x, ground_y(x, se) - 1.0, rng.randf_range(0.8, 1.6))
 		_portal_deco(se, dir)
+
+## Höhlenlicht: heller Tageslicht-Schein am Ausgang, leuchtende Punkte an den Wänden (je Welt)
+func _cave_lights(s0: float, s1: float, gm: String, pn: String) -> void:
+	var hz: Color = M.W.get("horizon", Color(0.8, 0.85, 0.9))
+	for pair in [[s1, -1.0]]:
+		var se: float = pair[0]
+		var tr: Transform3D = M.frame(se)
+		var day: Node3D = M.assets.glow(hz.lightened(0.35), BX * 3.2, 0.55)
+		day.global_transform = Transform3D(Basis(), tr.origin + tr.basis.y * 2.0 - tr.basis.z * pair[1] * 6.0)
+		_add_static(day, se + 15.0, se - 300.0)
+	var lc := Color(0.4, 1.0, 0.9)
+	match gm:
+		"ice":
+			lc = Color(0.45, 0.8, 1.0)
+		"lava":
+			lc = Color(1.0, 0.45, 0.1)
+		"fungus":
+			lc = Color(0.4, 1.0, 0.75)
+	if pn == "dune":
+		lc = Color(1.0, 0.75, 0.35)
+	var s := s0 + rng.randf_range(10.0, 20.0)
+	while s < s1 - 10.0:
+		var a := rng.randf_range(0.0, TAU)
+		if sin(a) < -0.6:
+			a = PI - a
+		var p := inner_pt(a, s) * 0.96
+		var tr2: Transform3D = M.frame(s)
+		var sz := rng.randf_range(1.6, 3.6)
+		var g: Node3D = M.assets.glow(lc, sz, 0.85)
+		g.global_transform = Transform3D(Basis(), tr2.origin + tr2.basis.x * p.x + tr2.basis.y * p.y)
+		_add_static(g, s + 15.0, s - 60.0)
+		# weicher Lichthof um den Punkt
+		var h: Node3D = M.assets.glow(lc, sz * 4.5, 0.18)
+		h.global_transform = g.global_transform
+		_add_static(h, s + 15.0, s - 60.0)
+		s += rng.randf_range(12.0, 22.0)
 
 ## Bibliotheksobjekt an fester Stelle (für Felsbrocken am Tunnel)
 func _lib_at(kind: String, s: float, x: float, y: float, scl: float) -> void:
@@ -2664,10 +2796,10 @@ func massif_col(x: float, y: float, s: float, sd: float) -> Color:
 		return c
 	if gm == "lava":
 		# Lavafels: schwarzer Basalt mit glühenden Rissen
-		var c2 := Color(0.11, 0.085, 0.08).lerp(Color(0.2, 0.12, 0.1), N2(x, y, s, 0.08, sd) * 0.5 + 0.5)
+		var c2 := Color(0.065, 0.055, 0.055).lerp(Color(0.14, 0.1, 0.09), N2(x, y, s, 0.08, sd) * 0.5 + 0.5)
 		var v := absf(N2(x, y, s, 0.045, sd + 17.0))
-		if v < 0.05:
-			c2 = Color(1.0, 0.42, 0.06).lerp(Color(1.0, 0.8, 0.3), 1.0 - v / 0.05)
+		if v < 0.03:
+			c2 = Color(1.0, 0.36, 0.04).lerp(Color(1.0, 0.75, 0.3), 1.0 - v / 0.03)
 		return c2
 	return terr_col(x, y, s, sd)
 
@@ -2681,7 +2813,7 @@ func massif_mat(inner: bool) -> Material:
 	if gm == "lava":
 		var sm := ShaderMaterial.new()
 		sm.shader = load("res://tunnel2.gdshader") if not inner else load("res://tunnel.gdshader")
-		sm.set_shader_parameter("glow", 0.9)
+		sm.set_shader_parameter("glow", 1.1)
 		sm.set_shader_parameter("rough", 0.75)
 		sm.set_shader_parameter("detail", M.assets.tex("T_rock_map"))
 		m = sm
