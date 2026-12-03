@@ -519,7 +519,12 @@ func make_drone() -> Node3D:
 
 func make_brander() -> Node3D:
 	if M.assets.has_model("brander"):
-		return M.assets.model("brander")
+		var bg: Node3D = M.assets.model("brander")
+		var bl := glow(Color(1.0, 0.45, 0.15), 2.5, 0.9)
+		bl.position.z = -1.5
+		bg.add_child(bl)
+		bg.set_meta("gl", bl)
+		return bg
 	var g := Node3D.new()
 	g.add_child(mk("octa", mats.eDark, 1, 1, 1.7))
 	for d in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:

@@ -74,7 +74,7 @@ func setup(main) -> void:
 	_make_mats()
 	next_ground = M.s - 40.0
 	next_decor = M.s + 15.0
-	next_pillar = M.s + 250.0
+	next_pillar = M.s + (150.0 if M.has_meta("quick") else 250.0)
 	next_deck = M.s - 40.0
 	next_ring = M.s + 200.0
 	next_bill = M.s + 40.0
@@ -1020,7 +1020,7 @@ func tunnel_mat(key: String) -> ShaderMaterial:
 	var st: Dictionary = TUN[key]
 	var m := ShaderMaterial.new()
 	m.shader = load("res://tunnel.gdshader")
-	m.set_shader_parameter("glow", float(st.glow) * (0.5 if key == "lava" else 1.4))
+	m.set_shader_parameter("glow", float(st.glow) * (0.95 if key == "lava" else 1.4))
 	m.set_shader_parameter("rough", 0.22 if st.get("gloss", false) else 0.8)
 	m.set_shader_parameter("metal", 0.3 if st.get("gloss", false) else 0.0)
 	m.set_shader_parameter("detail", M.assets.tex("T_rock_map"))
