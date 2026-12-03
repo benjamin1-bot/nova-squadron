@@ -603,7 +603,12 @@ func make_mine() -> Node3D:
 
 func make_hmis() -> Node3D:
 	if M.assets.has_model("hmis"):
-		return M.assets.model("hmis")
+		var hg: Node3D = M.assets.model("hmis")
+		var hl := glow(Color(1.0, 0.5, 0.2), 2.0, 0.9)
+		hl.position.z = -1.2
+		hg.add_child(hl)
+		hg.set_meta("gl", hl)
+		return hg
 	var g := Node3D.new()
 	g.add_child(mk("cyl", mats.missile, 0.3, 1.4, 0.3, 0, 0, 0, PI / 2))
 	g.add_child(mk("cone", mats.eRed, 0.3, 0.5, 0.3, 0, 0, 0.9, PI / 2))

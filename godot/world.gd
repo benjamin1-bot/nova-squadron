@@ -586,11 +586,11 @@ func spawn_massif(s: float) -> void:
 			pt = cc + (pt - cc).normalized() * need
 		return pt
 	var col_out := func(x: float, y: float, ss: float) -> Color:
-		return pal_col(pal, (y - gy) / (Hm * 1.1) + N2(x, y * 1.5, ss, 0.05, sd + 7.0) * 0.18, N2(x, ss, 0, 0.05, sd + 9.0), N2(x, y, ss, 0.12, sd + 11.0))
+		return terr_col(x, y, ss, sd)
 	var col_in := func(x: float, y: float, ss: float) -> Color:
 		var c: Color = col_out.call(x, y, ss)
 		return Color(c.r * 0.72, c.g * 0.72, c.b * 0.72)
-	await bore_body({"s0": s - D / 2.0, "len": D, "inner": inner, "outer": outer, "col_in": col_in, "col_out": col_out, "sd": sd, "seg": 32, "step": 3.0, "lip": 2.5, "nl": 6, "mat_in": _bore_mat_in()})
+	await bore_body({"s0": s - D / 2.0, "len": D, "inner": inner, "outer": outer, "col_in": col_in, "col_out": col_out, "sd": sd, "seg": 32, "step": 3.0, "lip": 2.5, "nl": 6, "mat": terr_mat(), "mat_in": _terr_mat_in()})
 	if str(HW.get("gmat", "")) == "lava":
 		var gl: Node3D = M.assets.glow(Color.hex(0xff6020ff), rx * 3.0, 0.5)
 		gl.global_transform = Transform3D(Basis(), _w(s, hx, hy))
@@ -1000,7 +1000,7 @@ func tunnel_mat(key: String) -> ShaderMaterial:
 	var st: Dictionary = TUN[key]
 	var m := ShaderMaterial.new()
 	m.shader = load("res://tunnel.gdshader")
-	m.set_shader_parameter("glow", float(st.glow) * 1.4)
+	m.set_shader_parameter("glow", float(st.glow) * (0.5 if key == "lava" else 1.4))
 	m.set_shader_parameter("rough", 0.22 if st.get("gloss", false) else 0.8)
 	m.set_shader_parameter("metal", 0.3 if st.get("gloss", false) else 0.0)
 	m.set_shader_parameter("detail", M.assets.tex("T_rock_map"))
@@ -1146,6 +1146,23 @@ func spawn_tunnel(s0: float, ln: float) -> void:
 		var x := cos(a) * (BX + 7.0) * rr
 		var y := sin(a) * (BY + 6.0) * rr
 		var g := Node3D.new()
+		if deco == "lava":
+			# Lavahöhle: keine Kristalle, sondern glühende Risse und Lavatropfen
+			var gl2: Node3D = M.assets.glow(Color(1.0, 0.4, 0.08), rng.randf_range(5, 9), 0.45)
+			gl2.position.y = 1.0
+			g.add_child(gl2)
+			if nlight % 3 == 0:
+				var ol2 := OmniLight3D.new()
+				ol2.light_color = Color(1.0, 0.45, 0.15)
+				ol2.light_energy = 1.2
+				ol2.omni_range = 22.0
+				ol2.position.y = 3.0
+				g.add_child(ol2)
+			nlight += 1
+			_place_wall(g, s2, x, y, a)
+			_add_static(g, s2 + 5.0, s2 - 5.0)
+			s2 += rng.randf_range(6.0, 11.0)
+			continue
 		if deco == "ice":
 			cmat = M.assets.mat("M2.ice")
 		elif deco == "lava":
@@ -1604,32 +1621,71 @@ func spawn_shafts(s: float) -> void:
 
 # ---------------- Tunnel im Bergrücken: der Berg steht auf dem Boden und reicht über die ganze Breite ----------------
 var tunnel_spans: Array = []   # [s0, s1, halbe Breite] – dort kein Bodendekor
-func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: float) -> void:
-	var pal: Dictionary = world_pal()
+## Farbe für Berge/Felsen auf Planeten: dieselbe Farbgebung wie das Gelände (Schluchtwände), plus Weltmerkmal oben
+func terr_col(x: float, y: float, s: float, sd: float) -> Color:
 	var gy := -(BY + 8.0)
-	var XW := rng.randf_range(115.0, 145.0)
-	var Hb := rng.randf_range(72.0, 98.0)
+	var h := y - gy
+	var c := _ground_col(x, s, minf(h, 26.0))
+	var gm := str(HW.get("gmat", ""))
+	var pn := str(HW.get("pano", ""))
+	var top := clampf((h - 30.0) / 40.0 + N2(x, y, s, 0.05, sd + 21.0) * 0.25, 0.0, 1.0)
+	if gm == "ice":
+		c = c.lerp(Color(0.92, 0.97, 1.0), top * 0.9)
+	elif gm == "lava":
+		c = c.lerp(Color(0.13, 0.1, 0.1), clampf(h / 40.0, 0.0, 0.85))
+	elif pn == "stack":
+		c = c.lerp(Color(0.23, 0.5, 0.22), top * 0.8)
+	elif pn == "dune":
+		var band := 0.5 + 0.5 * sin(h * 0.55 + N2(x, s, 0, 0.02, sd) * 3.0)
+		c = c.lerp(c.darkened(0.25), band * 0.5)
+	elif gm == "fungus":
+		c = c.lerp(Color(0.3, 0.12, 0.38), top * 0.6)
+	return c
+
+var _terr_mat_i: StandardMaterial3D
+func _terr_mat_in() -> StandardMaterial3D:
+	if _terr_mat_i == null:
+		_terr_mat_i = terr_mat().duplicate()
+		_terr_mat_i.cull_mode = BaseMaterial3D.CULL_BACK
+	return _terr_mat_i
+var _terr_mat: StandardMaterial3D
+func terr_mat() -> StandardMaterial3D:
+	if _terr_mat == null:
+		_terr_mat = ground_mat.duplicate()
+		_terr_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_terr_mat.uv1_scale = Vector3.ONE * 0.07
+	return _terr_mat
+
+## Tunnel im Bergrücken – Gelände-Farben, zerklüftete Form, zurückgesetztes Felsportal mit Überhang und Felsbrocken
+func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: float) -> void:
+	var gy := -(BY + 8.0)
+	var XW := rng.randf_range(120.0, 150.0)
+	var Hb := rng.randf_range(62.0, 88.0)
 	var s1 := s0 + ln
-	tunnel_spans.append([s0 - 6.0, s1 + 6.0, XW + 12.0])
+	var gm := str(HW.get("gmat", ""))
+	tunnel_spans.append([s0 - 10.0, s1 + 10.0, XW + 12.0])
 	var ridge := func(x: float, s: float) -> float:
-		var p := maxf(0.0, 1.0 - pow(absf(x) / XW, 1.5))
-		var H := Hb * (0.8 + 0.45 * (N2(s, 0, 0, 0.01, sd) * 0.5 + 0.5))
-		# an den Rändern sanft in den Boden (inkl. Schluchtwand) übergehen
+		var p := maxf(0.0, 1.0 - pow(absf(x) / XW, 1.3))
+		var H := Hb * (0.75 + 0.5 * (N2(s, 0, 0, 0.012, sd) * 0.5 + 0.5))
 		var base := ground_y(x, s) - 3.0
-		var y := gy + p * H + (N2(x, s, 0, 0.045, sd + 3.0) * 11.0 + N2(x, s, 0, 0.14, sd + 5.0) * 3.5) * minf(1.0, p * 3.0)
+		# zerklüftet: Grate, Kerben, Felsstufen
+		var crag := N2(x, s, 0, 0.035, sd + 3.0) * 14.0 + N2(x, s, 0, 0.11, sd + 5.0) * 5.0 + absf(N2(x, s, 0, 0.06, sd + 8.0)) * 9.0
+		var y := gy + p * H + crag * minf(1.0, p * 2.5)
+		# an den Enden zum Portal hin steiler abfallen
+		var e := minf(s - s0, s1 - s) / 24.0
+		if e < 1.0:
+			y = lerpf(maxf(base, gy + 62.0 + crag * 0.5), y, clampf(e, 0.0, 1.0)) if absf(x) < (BX + 7.0) * 1.8 else y
 		return maxf(y, base)
-	var colat := func(x: float, y: float, s: float) -> Color:
-		return pal_col(pal, (y - gy) / (Hb * 1.25) + N2(x, y * 1.5, s, 0.03, sd + 7.0) * 0.18, N2(x, s, 0, 0.03, sd + 9.0), N2(x, y, s, 0.09, sd + 11.0))
-	var mmat := _bore_mat()
-	# Bergrücken über der Bahn
-	var NX := 40
+	var colat := func(x: float, y: float, s: float) -> Color: return terr_col(x, y, s, sd)
+	var mmat := terr_mat()
+	var NX := 44
 	var STEP := 4.0
-	var cs := s0
-	while cs < s1 - 0.1:
-		var ce := minf(s1, cs + 60.0)
+	var cs := s0 - 6.0
+	var ce_end := s1 + 6.0
+	while cs < ce_end - 0.1:
+		var ce := minf(ce_end, cs + 60.0)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		st.set_smooth_group(-1)
 		var sa := cs
 		while sa < ce - 0.01:
 			var sb := minf(ce, sa + STEP)
@@ -1640,26 +1696,29 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 				for tri in [[0, 2, 1], [1, 2, 3]]:
 					for j in tri:
 						var x: float = q[j][0]
-						var ss: float = q[j][1]
+						var ss: float = clampf(q[j][1], s0, s1)
 						var y: float = ridge.call(x, ss)
 						st.set_color(colat.call(x, y, ss))
-						st.add_vertex(_w(ss, x, y))
+						st.add_vertex(_w(float(q[j][1]), x, y))
 			sa = sb
 		st.generate_normals()
-		_add_static(_mesh_node(st.commit(), mmat), ce + 10.0, cs - 60.0)
+		var rm := _mesh_node(st.commit(), mmat)
+		rm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add_static(rm, ce + 10.0, cs - 60.0)
 		cs = ce
 		await get_tree().process_frame
-	# Innenröhre
+	# Innenröhre (glatt schattiert, damit sie nach Fels und nicht nach Kristall aussieht)
 	var SEG := 40
-	var TSTEP := 2.6
-	var NR := maxi(2, roundi(ln / TSTEP))
+	var NR := maxi(2, roundi(ln / 2.6))
 	var r0 := 0
 	var tm := tunnel_mat(key)
+	var smooth := key != "crystal" and key != "emerald" and key != "ice"
 	while r0 < NR:
 		var r1 := mini(NR, r0 + 22)
 		var st2 := SurfaceTool.new()
 		st2.begin(Mesh.PRIMITIVE_TRIANGLES)
-		st2.set_smooth_group(-1)
+		if not smooth:
+			st2.set_smooth_group(-1)
 		for r in range(r0, r1):
 			var sa2 := s0 + ln * r / NR
 			var sb2 := s0 + ln * (r + 1) / NR
@@ -1671,18 +1730,17 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 		_add_static(_mesh_node(st2.commit(), tm), s0 + ln * r1 / NR + 20.0, s0 + ln * r0 / NR - 70.0)
 		r0 = r1
 		await get_tree().process_frame
-	# Felswände an Ein- und Ausgang: von der Röhrenkante bis zum Bergumriss, ohne Spalt
+	# Felsportal: tief zerklüftete Wand, die zur Öffnung hin zurückweicht (Trichter), Farbe wie der Berg
 	for pair in [[s0, 1.0], [s1, -1.0]]:
 		var se: float = pair[0]
 		var dir: float = pair[1]
 		var st3 := SurfaceTool.new()
 		st3.begin(Mesh.PRIMITIVE_TRIANGLES)
-		st3.set_smooth_group(-1)
-		var NL := 8
+		var NL := 10
 		var outline := func(a: float) -> Vector2:
 			var d := Vector2(cos(a), sin(a))
 			var lo := 1.0
-			var hi := 400.0
+			var hi := 420.0
 			for it in 18:
 				var m := (lo + hi) * 0.5
 				var pp := d * m
@@ -1699,12 +1757,15 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 			if o.length() < i.length():
 				o = i
 			var pt := i.lerp(o, tt)
-			var depth := sin(minf(tt * 3.0, 1.0) * PI * 0.5) * (N2(pt.x, pt.y, 0, 0.08, sd + 13.0) * 0.5 + 0.5) * 7.0
-			var cc: Color = (ci.call(i.x, i.y, se) as Color).lerp(colat.call(pt.x, pt.y, se), minf(1.0, tt * 3.0))
-			return [pt, se - dir * depth, cc]
+			# Trichter: nahe der Öffnung weit zurückgesetzt, außen bündig mit dem Berg; dazu Felsbuckel
+			var recess := pow(1.0 - tt, 1.6) * 16.0
+			var bump := (N2(pt.x, pt.y, se, 0.07, sd + 13.0) * 0.5 + 0.5) * 9.0 + absf(N2(pt.x, pt.y, se, 0.2, sd + 17.0)) * 4.0
+			var depth := recess + bump * sin(minf(tt * 2.5, 1.0) * PI * 0.5) - (6.0 * tt * tt)
+			var cc: Color = (ci.call(i.x, i.y, se) as Color).lerp(colat.call(pt.x, pt.y, se), minf(1.0, tt * 4.0))
+			return [pt, se + dir * depth, cc]
 		for l in NL:
-			var t0 := pow(float(l) / NL, 1.6)
-			var t1 := pow(float(l + 1) / NL, 1.6)
+			var t0 := pow(float(l) / NL, 1.4)
+			var t1 := pow(float(l + 1) / NL, 1.4)
 			for k in SEG:
 				var A: Array = P.call(k, t0)
 				var Bv: Array = P.call((k + 1) % SEG, t0)
@@ -1714,8 +1775,94 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 					st3.set_color(v[2])
 					st3.add_vertex(_w(v[1], v[0].x, v[0].y))
 		st3.generate_normals()
-		_add_static(_mesh_node(st3.commit(), mmat), se + 20.0, se - 70.0)
+		var fm := _mesh_node(st3.commit(), mmat)
+		_add_static(fm, se + 20.0, se - 70.0)
 		await get_tree().process_frame
+		# Felsbrocken rund um die Öffnung und auf dem Grat brechen die Kanten auf
+		for k in 14:
+			var a := rng.randf_range(0.0, TAU)
+			if sin(a) < -0.35:
+				continue
+			var ip := inner_pt(a, se)
+			var pt2 := ip * rng.randf_range(1.15, 1.9)
+			var kind := "w" if not by_kind["w"].is_empty() else "g"
+			_lib_at(kind, se - dir * rng.randf_range(-4.0, 6.0), pt2.x, pt2.y, rng.randf_range(0.6, 1.2))
+		_portal_deco(se, dir)
+	# Felsbrocken auf dem Grat
+	var sr := s0
+	while sr < s1:
+		var xr := rng.randf_range(-XW * 0.8, XW * 0.8)
+		if absf(xr) > BX + 20.0:
+			_lib_at("w" if not by_kind["w"].is_empty() else "g", sr, xr, float(ridge.call(xr, sr)) - 3.0, rng.randf_range(0.8, 1.5))
+		sr += rng.randf_range(8.0, 16.0)
+
+## Bibliotheksobjekt an fester Stelle (für Felsbrocken am Tunnel)
+func _lib_at(kind: String, s: float, x: float, y: float, scl: float) -> void:
+	var lst: Array = by_kind[kind]
+	if lst.is_empty() or lib_scene == null:
+		return
+	var i: int = lst[rng.randi() % lst.size()]
+	var src: Node3D = lib_nodes.get(i)
+	if src == null:
+		return
+	var n: Node3D = src.duplicate()
+	var tr: Transform3D = M.frame(s)
+	var b := Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(0, 6), rng.randf_range(-0.4, 0.4)))
+	n.transform = Transform3D(tr.basis * b * n.transform.basis * Basis.from_scale(Vector3.ONE * scl), tr.origin + tr.basis.x * x + tr.basis.y * y)
+	_add_static(n, s + 30.0, s - 30.0)
+
+## Weltmerkmal am Höhleneingang
+func _portal_deco(se: float, dir: float) -> void:
+	var gm := str(HW.get("gmat", ""))
+	var tr: Transform3D = M.frame(se)
+	var top: Vector2 = inner_pt(PI / 2.0, se)
+	if gm == "ice":
+		# Eiszapfen am Überhang
+		for k in 12:
+			var x := rng.randf_range(-(BX + 4.0), BX + 4.0)
+			var y := top.y * sqrt(maxf(0.0, 1.0 - pow(x / (BX + 7.0), 2.0))) + 1.0
+			var h := rng.randf_range(2.5, 6.0)
+			var ic := _mesh_node(_crystal_mesh(), M.assets.mat("M2.ice"))
+			ic.transform = Transform3D(tr.basis * Basis.from_euler(Vector3(PI, 0, 0)) * Basis.from_scale(Vector3(1.3, h, 1.3)), tr.origin + tr.basis.x * x + tr.basis.y * (y - h * 0.4) + tr.basis.z * dir * 1.5)
+			_add_static(ic, se + 10.0, se - 10.0)
+	elif gm == "lava":
+		# glühende Lavapfütze am Höhlenboden vor dem Eingang
+		var bot: Vector2 = inner_pt(-PI / 2.0, se)
+		var cy := CylinderMesh.new()
+		cy.top_radius = BX * 0.7
+		cy.bottom_radius = BX * 0.7
+		cy.height = 0.3
+		cy.radial_segments = 20
+		var pool := _mesh_node(cy, M.assets.mat("M2.lava"))
+		pool.transform = Transform3D(tr.basis * Basis.from_scale(Vector3(1.0, 1.0, 0.55)), tr.origin + tr.basis.y * (bot.y + 1.5) + tr.basis.z * dir * 4.0)
+		_add_static(pool, se + 10.0, se - 10.0)
+		for k in 3:
+			var gl: Node3D = M.assets.glow(Color(1.0, 0.45, 0.1), rng.randf_range(10.0, 16.0), 0.45)
+			gl.global_transform = Transform3D(Basis(), tr.origin + tr.basis.x * rng.randf_range(-BX, BX) + tr.basis.y * (bot.y + 3.0) + tr.basis.z * dir * 4.0)
+			_add_static(gl, se + 10.0, se - 10.0)
+	elif gm == "fungus":
+		for k in 6:
+			var a := rng.randf_range(0.2, PI - 0.2)
+			var p := inner_pt(a, se) * 1.25
+			var g := Node3D.new()
+			var h := rng.randf_range(4, 9)
+			var cy := CylinderMesh.new()
+			cy.top_radius = h * 0.06
+			cy.bottom_radius = h * 0.08
+			cy.height = h
+			var stem := _mesh_node(cy, M.assets.mat("M2.fungus"))
+			stem.position.y = h / 2.0
+			g.add_child(stem)
+			var sp := SphereMesh.new()
+			sp.radius = 0.5
+			sp.height = 1.0
+			var cap := _mesh_node(sp, M.assets.mat("M.mushCap"))
+			cap.scale = Vector3(h * 0.6, h * 0.22, h * 0.6)
+			cap.position.y = h
+			g.add_child(cap)
+			g.add_child(M.assets.glow(Color.hex(0x60ffd0ff), h * 0.6, 0.35))
+			g.transform = Transform3D(tr.basis, tr.origin + tr.basis.x * p.x + tr.basis.y * p.y)
+			_add_static(g, se + 10.0, se - 10.0)
 
 func in_tunnel_span(s: float, x: float) -> bool:
 	for sp in tunnel_spans:
