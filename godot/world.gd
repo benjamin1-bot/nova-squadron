@@ -1020,7 +1020,7 @@ func tunnel_mat(key: String) -> ShaderMaterial:
 	var st: Dictionary = TUN[key]
 	var m := ShaderMaterial.new()
 	m.shader = load("res://tunnel.gdshader")
-	m.set_shader_parameter("glow", float(st.glow) * (0.95 if key == "lava" else 1.4))
+	m.set_shader_parameter("glow", float(st.glow) * (0.55 if key == "lava" else 1.4))
 	m.set_shader_parameter("rough", 0.22 if st.get("gloss", false) else 0.8)
 	m.set_shader_parameter("metal", 0.3 if st.get("gloss", false) else 0.0)
 	m.set_shader_parameter("detail", M.assets.tex("T_rock_map"))
@@ -1734,145 +1734,197 @@ func terr_mat() -> StandardMaterial3D:
 		_terr_mat.uv1_scale = Vector3.ONE * 0.07
 	return _terr_mat
 
-## Tunnel im Bergrücken – Gelände-Farben, zerklüftete Form, zurückgesetztes Felsportal mit Überhang und Felsbrocken
+## Tunnel im Felsmassiv: ein geschlossener Felsblock (Steilwände, Schichtbänder, Plateau) mit einer Höhle,
+## die als Meeresgrotte bzw. Felstor hindurchführt. Nach Vorbild echter Felstore: senkrechte, schichtig
+## gebrochene Wände, überhängende Stirn über dem Höhlenmund, bewachsene/verschneite Oberkante, Geröll am Fuß.
 func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: float) -> void:
 	var gy := -(BY + 8.0)
-	var XW := rng.randf_range(120.0, 150.0)
-	var Hb := rng.randf_range(62.0, 88.0)
 	var s1 := s0 + ln
 	var gm := str(HW.get("gmat", ""))
-	tunnel_spans.append([s0 - 10.0, s1 + 10.0, XW + 12.0])
-	var ridge := func(x: float, s: float) -> float:
-		var p := maxf(0.0, 1.0 - pow(absf(x) / XW, 1.3))
-		var H := Hb * (0.75 + 0.5 * (N2(s, 0, 0, 0.012, sd) * 0.5 + 0.5))
-		var base := ground_y(x, s) - 3.0
-		# zerklüftet: Grate, Kerben, Felsstufen
-		var crag := N2(x, s, 0, 0.035, sd + 3.0) * 14.0 + N2(x, s, 0, 0.11, sd + 5.0) * 5.0 + absf(N2(x, s, 0, 0.06, sd + 8.0)) * 9.0
-		var y := gy + p * H + crag * minf(1.0, p * 2.5)
-		# an den Enden zum Portal hin steiler abfallen
-		var e := minf(s - s0, s1 - s) / 24.0
-		if e < 1.0:
-			y = lerpf(maxf(base, gy + 62.0 + crag * 0.5), y, clampf(e, 0.0, 1.0)) if absf(x) < (BX + 7.0) * 1.8 else y
-		return maxf(y, base)
-	var colat := func(x: float, y: float, s: float) -> Color: return terr_col(x, y, s, sd)
-	var mmat := terr_mat()
-	var NX := 44
-	var STEP := 4.0
-	var cs := s0 - 6.0
-	var ce_end := s1 + 6.0
-	while cs < ce_end - 0.1:
-		var ce := minf(ce_end, cs + 60.0)
+	var pn := str(HW.get("pano", ""))
+	var pal: Dictionary = M.W.get("pal", {})
+	var rk1: Color = pal.get("rock", Color(0.5, 0.46, 0.42))
+	var rk2: Color = pal.get("rock2", Color(0.4, 0.37, 0.34))
+	var topc: Color = pal.get("mid", rk1)
+	if gm == "ice" or bool(pal.get("snow_on", false)):
+		topc = pal.get("snow", Color(0.95, 0.97, 1.0))
+	if pn == "stack" or M.W.has("stacks") and gm != "ice":
+		topc = Color(0.27, 0.5, 0.23) if not str(M.W.name).contains("WÜSTE") else pal.get("snow", topc)
+	if gm == "fungus":
+		topc = Color(0.3, 0.17, 0.4)
+	if gm == "lava":
+		topc = Color(0.09, 0.07, 0.065)
+	var iw := (BX + 7.0) * float(tprof.get("sx", 1.0)) * 1.35
+	var ih := (BY + 6.0) * float(tprof.get("sy", 1.0)) * 1.35
+	var Wh := iw + rng.randf_range(20.0, 36.0)
+	var Ht := ih + rng.randf_range(20.0, 42.0)
+	var Dd := rng.randf_range(16.0, 26.0)
+	var sh0 := s0 + Dd
+	var sh1 := s1 - Dd
+	tunnel_spans.append([s0 - 10.0, s1 + 10.0, Wh + 14.0])
+	var outer := func(a: float, s: float) -> Vector2:
+		var ca := cos(a)
+		var sa := sin(a)
+		var hs := 0.78 + 0.4 * (N2(s, 0.0, 0.0, 0.012, sd) * 0.5 + 0.5) + maxf(0.0, N2(s, 3.0, 0.0, 0.035, sd + 2.0)) * 0.35
+		var p: Vector2
+		if sa >= 0.0:
+			# kastenförmig: steile Flanken, flaches Plateau
+			p = Vector2(Wh * signf(ca) * pow(absf(ca), 0.5), Ht * hs * pow(sa, 0.4))
+		else:
+			p = Vector2(Wh * 1.12 * signf(ca) * pow(absf(ca), 0.35), lerpf(0.0, gy - 16.0, pow(-sa, 0.6)))
+		var n := p.normalized()
+		var big := N2(ca * 1.4, sa * 1.4, s * 0.02, 1.0, sd) * 7.0 + N2(p.x, p.y, s, 0.05, sd + 4.0) * 5.0
+		var chunk := snappedf(N2(p.x, p.y, s, 0.1, sd + 7.0) * 2.5, 1.0) * 1.8
+		p += n * (big + chunk) * (1.0 if sa > -0.3 else 0.4)
+		var ip: Vector2 = inner_pt(a, s)
+		var need := ip.length() + 9.0
+		if p.length() < need:
+			p = p.normalized() * need
+		return p
+	# Felsfarbe: Gestein mit Schichtbändern, Oberseiten bewachsen/verschneit, Höhlenmund abgedunkelt
+	var rcol := func(x: float, y: float, s: float) -> Color:
+		if gm == "ice" or gm == "lava":
+			return massif_col(x, y, s, sd)
+		var c := rk1.lerp(rk2, N2(x, y, s, 0.05, sd) * 0.5 + 0.5)
+		var band := 0.5 + 0.5 * sin(y * 0.75 + N2(x, s, 0.0, 0.03, sd + 1.0) * 2.5)
+		c = c.lerp(c.darkened(0.3), band * 0.45)
+		if pn == "dune":
+			c = c.lerp(Color(0.78, 0.5, 0.3), band * 0.35)
+		return c
+	var mat: Material = massif_mat(false) if (gm == "ice" or gm == "lava") else terr_mat()
+	var emit := func(st: SurfaceTool, V: Array) -> void:
+		# V: 3 × [Vector3 pos, Color, Vector3 hint(außen), float ao]
+		var A: Vector3 = V[0][0]
+		var B: Vector3 = V[1][0]
+		var C: Vector3 = V[2][0]
+		var n := (B - A).cross(C - A)
+		if n.length_squared() < 1e-6:
+			return
+		n = n.normalized()
+		var hint: Vector3 = V[0][2]
+		var order := [0, 1, 2]
+		if n.dot(hint) < 0.0:
+			n = -n
+			order = [0, 2, 1]
+		var cen := (A + B + C) / 3.0
+		var up := n.dot(Vector3.UP)
+		var topf := clampf((up - 0.45) / 0.3, 0.0, 1.0)
+		topf *= clampf(0.6 + N2(cen.x, cen.y, cen.z, 0.08, sd + 30.0), 0.0, 1.0) + 0.4
+		for j in order:
+			var c: Color = V[j][1]
+			c = c.lerp(topc, clampf(topf, 0.0, 0.92))
+			c = c.darkened(clampf(float(V[j][3]), 0.0, 0.7))
+			st.set_color(c)
+			st.add_vertex(V[j][0])
+	var SEG := 48
+	# Mantel
+	var STEP := 5.0
+	var NR := maxi(2, roundi((sh1 - sh0) / STEP))
+	var r0 := 0
+	while r0 < NR:
+		var r1 := mini(NR, r0 + 16)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var sa := cs
-		while sa < ce - 0.01:
-			var sb := minf(ce, sa + STEP)
-			for i in NX:
-				var xa := -XW + float(i) / NX * 2.0 * XW
-				var xb := -XW + float(i + 1) / NX * 2.0 * XW
-				var q := [[xa, sa], [xb, sa], [xa, sb], [xb, sb]]
-				for tri in [[0, 2, 1], [1, 2, 3]]:
-					for j in tri:
-						var x: float = q[j][0]
-						var ss: float = clampf(q[j][1], s0, s1)
-						var y: float = ridge.call(x, ss)
-						st.set_color(colat.call(x, y, ss))
-						st.add_vertex(_w(float(q[j][1]), x, y))
-			sa = sb
+		st.set_smooth_group(-1)
+		for r in range(r0, r1):
+			var sa := sh0 + (sh1 - sh0) * r / NR
+			var sb := sh0 + (sh1 - sh0) * (r + 1) / NR
+			var tra: Transform3D = M.frame(sa)
+			for k in SEG:
+				var aa := k * TAU / SEG
+				var ab := (k + 1) * TAU / SEG
+				var P := []
+				for q in [[aa, sa], [ab, sa], [aa, sb], [ab, sb]]:
+					var o: Vector2 = outer.call(q[0], q[1])
+					if o.y < gy - 14.0:
+						o.y = gy - 14.0
+					var hint := tra.basis.x * o.x + tra.basis.y * o.y
+					P.append([_w(q[1], o.x, o.y), rcol.call(o.x, o.y, q[1]), hint, 0.0])
+				emit.call(st, [P[0], P[2], P[1]])
+				emit.call(st, [P[1], P[2], P[3]])
 		st.generate_normals()
-		var rm := _mesh_node(st.commit(), mmat)
-		rm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_add_static(rm, ce + 10.0, cs - 60.0)
-		cs = ce
+		var mi := _mesh_node(st.commit(), mat)
+		_add_static(mi, sh0 + (sh1 - sh0) * r1 / NR + 25.0, sh0 + (sh1 - sh0) * r0 / NR - 70.0)
+		r0 = r1
 		await get_tree().process_frame
-	# Innenröhre (glatt schattiert, damit sie nach Fels und nicht nach Kristall aussieht)
-	var SEG := 40
-	var NR := maxi(2, roundi(ln / 2.6))
-	var r0 := 0
+	# Innenröhre
+	var NRi := maxi(2, roundi(ln / 2.6))
+	var ri := 0
 	var tm := tunnel_mat(key)
 	var smooth := key != "crystal" and key != "emerald" and key != "ice"
-	while r0 < NR:
-		var r1 := mini(NR, r0 + 22)
+	# Höhlenschlund: am Mund im Schatten, nach innen heller (liest sich von außen als echte Höhle)
+	var cim := func(x: float, y: float, s: float) -> Color:
+		var c: Color = ci.call(x, y, s)
+		var d := minf(s - s0, s1 - s)
+		return c.darkened(0.5 * (1.0 - clampf(d / 35.0, 0.0, 1.0)))
+	while ri < NRi:
+		var ri1 := mini(NRi, ri + 22)
 		var st2 := SurfaceTool.new()
 		st2.begin(Mesh.PRIMITIVE_TRIANGLES)
 		if not smooth:
 			st2.set_smooth_group(-1)
-		for r in range(r0, r1):
-			var sa2 := s0 + ln * r / NR
-			var sb2 := s0 + ln * (r + 1) / NR
-			for k in SEG:
-				var aa := k * TAU / SEG
-				var ab := (k + 1) * TAU / SEG
-				_q(st2, [inner_pt(aa, sa2), sa2], [inner_pt(ab, sa2), sa2], [inner_pt(aa, sb2), sb2], [inner_pt(ab, sb2), sb2], ci)
+		for r in range(ri, ri1):
+			var sa2 := s0 + ln * r / NRi
+			var sb2 := s0 + ln * (r + 1) / NRi
+			for k in 40:
+				var aa := k * TAU / 40
+				var ab := (k + 1) * TAU / 40
+				_q(st2, [inner_pt(aa, sa2), sa2], [inner_pt(ab, sa2), sa2], [inner_pt(aa, sb2), sb2], [inner_pt(ab, sb2), sb2], cim)
 		st2.generate_normals()
-		_add_static(_mesh_node(st2.commit(), tm), s0 + ln * r1 / NR + 20.0, s0 + ln * r0 / NR - 70.0)
-		r0 = r1
+		_add_static(_mesh_node(st2.commit(), tm), s0 + ln * ri1 / NRi + 20.0, s0 + ln * ri / NRi - 70.0)
+		ri = ri1
 		await get_tree().process_frame
-	# Felsportal: tief zerklüftete Wand, die zur Öffnung hin zurückweicht (Trichter), Farbe wie der Berg
-	for pair in [[s0, 1.0], [s1, -1.0]]:
+	# Stirnwände: Höhlenmund → Felskante, mit Überhang, Schichtstufen und Blockbruch
+	var NL := 12
+	for pair in [[s0, 1.0, sh0], [s1, -1.0, sh1]]:
 		var se: float = pair[0]
 		var dir: float = pair[1]
+		var sedge: float = pair[2]
+		var trf: Transform3D = M.frame(se)
 		var st3 := SurfaceTool.new()
 		st3.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var NL := 10
-		var outline := func(a: float) -> Vector2:
-			var d := Vector2(cos(a), sin(a))
-			var lo := 1.0
-			var hi := 420.0
-			for it in 18:
-				var m := (lo + hi) * 0.5
-				var pp := d * m
-				var inside: bool = absf(pp.x) < XW * 0.98 and pp.y < float(ridge.call(pp.x, se)) and pp.y > gy - 14.0
-				if inside:
-					lo = m
-				else:
-					hi = m
-			return d * lo
-		var P := func(k: int, tt: float) -> Array:
+		st3.set_smooth_group(-1)
+		var FP := func(k: int, tt: float) -> Array:
 			var a := k * TAU / SEG
 			var i: Vector2 = inner_pt(a, se)
-			var o: Vector2 = outline.call(a)
-			if o.length() < i.length():
-				o = i
+			var o: Vector2 = outer.call(a, sedge)
 			var pt := i.lerp(o, tt)
-			# Trichter: nahe der Öffnung weit zurückgesetzt, außen bündig mit dem Berg; dazu Felsbuckel
-			var recess := pow(1.0 - tt, 1.6) * 16.0
-			var bump := (N2(pt.x, pt.y, se, 0.07, sd + 13.0) * 0.5 + 0.5) * 9.0 + absf(N2(pt.x, pt.y, se, 0.2, sd + 17.0)) * 4.0
-			var depth := recess + bump * sin(minf(tt * 2.5, 1.0) * PI * 0.5) - (6.0 * tt * tt)
-			var cc: Color = (ci.call(i.x, i.y, se) as Color).lerp(colat.call(pt.x, pt.y, se), minf(1.0, tt * 4.0))
-			return [pt, se + dir * depth, cc]
-		for l in NL:
-			var t0 := pow(float(l) / NL, 1.4)
-			var t1 := pow(float(l + 1) / NL, 1.4)
+			var mid := sin(tt * PI)
+			var depth := pow(tt, 2.4) * Dd
+			depth += (snappedf(N2(pt.x, pt.y, se, 0.08, sd + 11.0) * 2.5, 1.0) * 2.4 + N2(pt.x, pt.y, se, 0.22, sd + 15.0) * 1.3) * mid
+			var lay := fposmod(pt.y + 60.0 + N2(pt.x, 0.0, se, 0.04, sd + 3.0) * 3.0, 7.5)
+			depth += (2.2 if lay < 2.2 else 0.0) * mid
+			if sin(a) > 0.2:
+				# überhängende Stirn über dem Höhlenmund
+				depth -= 6.0 * sin(a) * sin(minf(tt / 0.45, 1.0) * PI)
+			if pt.y < gy - 14.0:
+				pt.y = gy - 14.0
+			var sv := se + dir * depth
+			var ao := pow(1.0 - tt, 3.0) * 0.55
+			var hint := trf.basis.z * dir * 1.5 + trf.basis.x * pt.x * 0.01 + trf.basis.y * pt.y * 0.01
+			return [_w(sv, pt.x, pt.y), rcol.call(pt.x, pt.y, sv), hint, ao]
+		var grid := []
+		for l in NL + 1:
+			var row := []
+			var tt := pow(float(l) / NL, 1.3)
 			for k in SEG:
-				var A: Array = P.call(k, t0)
-				var Bv: Array = P.call((k + 1) % SEG, t0)
-				var C: Array = P.call(k, t1)
-				var D: Array = P.call((k + 1) % SEG, t1)
-				for v in [A, C, Bv, Bv, C, D]:
-					st3.set_color(v[2])
-					st3.add_vertex(_w(v[1], v[0].x, v[0].y))
+				row.append(FP.call(k, tt))
+			grid.append(row)
+		for l in NL:
+			for k in SEG:
+				var k2 := (k + 1) % SEG
+				emit.call(st3, [grid[l][k], grid[l + 1][k], grid[l][k2]])
+				emit.call(st3, [grid[l][k2], grid[l + 1][k], grid[l + 1][k2]])
 		st3.generate_normals()
-		var fm := _mesh_node(st3.commit(), mmat)
-		_add_static(fm, se + 20.0, se - 70.0)
+		_add_static(_mesh_node(st3.commit(), mat), se + 25.0, se - 70.0)
 		await get_tree().process_frame
-		# Felsbrocken rund um die Öffnung und auf dem Grat brechen die Kanten auf
-		for k in 14:
-			var a := rng.randf_range(0.0, TAU)
-			if sin(a) < -0.35:
-				continue
-			var ip := inner_pt(a, se)
-			var pt2 := ip * rng.randf_range(1.15, 1.9)
-			var kind := "w" if not by_kind["w"].is_empty() else "g"
-			_lib_at(kind, se - dir * rng.randf_range(-4.0, 6.0), pt2.x, pt2.y, rng.randf_range(0.6, 1.2))
+		# Geröll am Fuß der Wand, seitlich der Flugbahn
+		var kind := "w" if not by_kind["w"].is_empty() else "g"
+		for k in rng.randi_range(4, 7):
+			var side := -1.0 if rng.randf() < 0.5 else 1.0
+			var x := side * rng.randf_range(BX + 12.0, Wh * 0.95)
+			_lib_at(kind, se - dir * rng.randf_range(2.0, 14.0), x, ground_y(x, se) - 1.0, rng.randf_range(0.8, 1.6))
 		_portal_deco(se, dir)
-	# Felsbrocken auf dem Grat
-	var sr := s0
-	while sr < s1:
-		var xr := rng.randf_range(-XW * 0.8, XW * 0.8)
-		if absf(xr) > BX + 20.0:
-			_lib_at("w" if not by_kind["w"].is_empty() else "g", sr, xr, float(ridge.call(xr, sr)) - 3.0, rng.randf_range(0.8, 1.5))
-		sr += rng.randf_range(8.0, 16.0)
 
 ## Bibliotheksobjekt an fester Stelle (für Felsbrocken am Tunnel)
 func _lib_at(kind: String, s: float, x: float, y: float, scl: float) -> void:
@@ -1906,14 +1958,6 @@ func _portal_deco(se: float, dir: float) -> void:
 	elif gm == "lava":
 		# glühende Lavapfütze am Höhlenboden vor dem Eingang
 		var bot: Vector2 = inner_pt(-PI / 2.0, se)
-		var cy := CylinderMesh.new()
-		cy.top_radius = BX * 0.7
-		cy.bottom_radius = BX * 0.7
-		cy.height = 0.3
-		cy.radial_segments = 20
-		var pool := _mesh_node(cy, M.assets.mat("M2.lava"))
-		pool.transform = Transform3D(tr.basis * Basis.from_scale(Vector3(1.0, 1.0, 0.55)), tr.origin + tr.basis.y * (bot.y + 1.5) + tr.basis.z * dir * 4.0)
-		_add_static(pool, se + 10.0, se - 10.0)
 		for k in 3:
 			var gl: Node3D = M.assets.glow(Color(1.0, 0.45, 0.1), rng.randf_range(10.0, 16.0), 0.45)
 			gl.global_transform = Transform3D(Basis(), tr.origin + tr.basis.x * rng.randf_range(-BX, BX) + tr.basis.y * (bot.y + 3.0) + tr.basis.z * dir * 4.0)

@@ -478,6 +478,9 @@ func _ready() -> void:
 			set_meta("quick", true)
 		elif a == "--menushot":
 			set_meta("menushot", true)
+		elif a == "--tunnelshot":
+			set_meta("quick", true)
+			set_meta("tshot", true)
 		elif a == "--passage":
 			set_meta("passage", true)
 		elif a.begins_with("--wave="):
@@ -545,6 +548,8 @@ func _ready() -> void:
 		audio.play_music("play")
 	if autotest:
 		next_tunnel_s = 6000.0 if has_meta("quick") else 260.0
+		if has_meta("tshot"):
+			next_tunnel_s = 330.0
 	if autotest:
 		log_at("Welt: " + W.name)
 	ready_done = true
@@ -2585,6 +2590,20 @@ func log_at(t: String) -> void:
 
 func _autotest_step(dt: float) -> void:
 	at_frames += 1
+	if has_meta("tshot"):
+		if tunnels.is_empty():
+			return
+		var tt: Dictionary = tunnels[0]
+		for d in [170.0, 100.0, 45.0]:
+			var k := "tsh%d" % int(d)
+			if s > float(tt.s0) - d and not tt.has(k):
+				tt[k] = true
+				await _screenshot("fels_%d" % int(d))
+		if s > float(tt.s0) + 25.0 and not tt.has("tin"):
+			tt["tin"] = true
+			await _screenshot("fels_innen")
+			get_tree().quit()
+		return
 	if has_meta("quick"):
 		next_tunnel_s = maxf(next_tunnel_s, s + 2000.0)
 		if t_game > (11.0 if has_meta("force_boss") else 5.0) and not has_meta("q_done"):
