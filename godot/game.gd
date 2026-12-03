@@ -1431,7 +1431,7 @@ func hit_enemy(e: Dictionary, dmg: float, at: Vector3) -> void:
 		return
 	e.hp -= dmg
 	e.flash = 1.0
-	M.audio.sfx("hit", -14.0, 0.15, 0.05)
+	M.audio.sfx("hit", -6.0, 0.15, 0.05)
 	sparks(at, Color(1.0, 0.75, 0.4), 5)
 	if has_method("on_boss_hit") and e.has("boss"):
 		call("on_boss_hit", e, dmg)
@@ -2024,7 +2024,7 @@ func _fire(dt: float) -> void:
 		if a != 0.0:
 			d = d.rotated(tr.basis.y, a)
 		_spawn_pbullet(from, d, col, dmg * (1 + M.upl("gun") * 0.15), big)
-	M.audio.sfx("laser", -17.0, 0.06, 0.07)
+	M.audio.sfx("laser", -7.0, 0.06, 0.07)
 
 var _pb_mats := {}
 func _spawn_pbullet(from: Vector3, d: Vector3, col: Color, dmg: float, big: float) -> void:

@@ -562,6 +562,23 @@ func spawn_massif(s: float) -> void:
 	var D := rng.randf_range(18, 42) * sz
 	var rx := rng.randf_range(5.2, 8.5)
 	var ry := rng.randf_range(4.4, 7.0)
+	# Formen: Block, schlanker Felsbogen, hoher Monolith, breiter Tafelfels
+	var form: String = ["block", "arch", "arch", "tall", "wide"][rng.randi() % 5]
+	match form:
+		"arch":
+			D = rng.randf_range(8.0, 14.0)
+			W = rng.randf_range(BX * 0.9, BX * 1.3)
+			rx = rng.randf_range(6.5, 9.0)
+			ry = rng.randf_range(6.0, 8.5)
+			top = BY + rng.randf_range(2, 10)
+		"tall":
+			W = rng.randf_range(BX * 0.9, BX * 1.2)
+			top = BY + rng.randf_range(30, 55)
+			D = rng.randf_range(14, 24)
+		"wide":
+			W = rng.randf_range(BX * 2.2, BX * 3.0)
+			top = BY + rng.randf_range(0, 8)
+			D = rng.randf_range(24, 40)
 	var hx := cx + rng.randf_range(-W * 0.18, W * 0.18)
 	var hy := rng.randf_range(-BY * 0.35, BY * 0.4)
 	var pal: Dictionary = world_pal()
@@ -587,12 +604,16 @@ func spawn_massif(s: float) -> void:
 		if (pt - cc).length() < need:
 			pt = cc + (pt - cc).normalized() * need
 		return pt
+	var gm := str(HW.get("gmat", ""))
 	var col_out := func(x: float, y: float, ss: float) -> Color:
-		return terr_col(x, y, ss, sd)
+		return massif_col(x, y, ss, sd)
 	var col_in := func(x: float, y: float, ss: float) -> Color:
 		var c: Color = col_out.call(x, y, ss)
-		return Color(c.r * 0.72, c.g * 0.72, c.b * 0.72)
-	await bore_body({"s0": s - D / 2.0, "len": D, "inner": inner, "outer": outer, "col_in": col_in, "col_out": col_out, "sd": sd, "seg": 32, "step": 3.0, "lip": 2.5, "nl": 6, "mat": terr_mat(), "mat_in": _terr_mat_in()})
+		return Color(c.r * 0.72, c.g * 0.72, c.b * 0.72) if gm != "lava" else c
+	var mo: Material = massif_mat(false)
+	var mi_: Material = massif_mat(true)
+	await bore_body({"s0": s - D / 2.0, "len": D, "inner": inner, "outer": outer, "col_in": col_in, "col_out": col_out, "sd": sd, "seg": 32, "step": 3.0, "lip": 2.5, "nl": 6, "mat": mo, "mat_in": mi_})
+	_massif_deco(s, D, hx, hy, rx, ry, top, outer)
 	if str(HW.get("gmat", "")) == "lava":
 		var gl: Node3D = M.assets.glow(Color.hex(0xff6020ff), rx * 3.0, 0.5)
 		gl.global_transform = Transform3D(Basis(), _w(s, hx, hy))
@@ -1189,7 +1210,7 @@ func spawn_tunnel(s0: float, ln: float) -> void:
 			nlight += 1
 			_place_wall(g, s2, x, y, a)
 			_add_static(g, s2 + 5.0, s2 - 5.0)
-			s2 += rng.randf_range(5.0, 10.0)
+			s2 += rng.randf_range(9.0, 18.0)
 			continue
 		if deco == "lava":
 			# Lavahöhle: keine Kristalle, sondern glühende Risse und Lavatropfen
@@ -2547,3 +2568,152 @@ func _asteroid_spikes(kind: String, s0: float, ln: float, outer: Callable, crack
 				g.add_child(gl3)
 		g.transform = Transform3D(bas, tr.origin + tr.basis.x * p.x + tr.basis.y * p.y - up * 1.5)
 		_add_static(g, s + 30.0, s - 30.0)
+
+
+## durchgehender, unregelmäßiger Felsgrat (Trennwand der Weggabelung), entlang -z, Länge L
+func divider_wall(L: float, hw: float, y0: float, y1: float, mat: Material) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var NZ := 24
+	var NP := 12
+	var sd := rng.randf_range(0, 99)
+	var prof := func(i: int, j: int) -> Vector3:
+		var z := -float(i) / NZ * L
+		var e := minf(float(i), float(NZ - i)) / 3.0
+		var endk := clampf(e, 0.25, 1.0)
+		var u := float(j) / NP
+		# Querschnitt: links hoch, über den Grat, rechts runter
+		var a := u * PI
+		var w := hw * (1.0 + 0.45 * N2(z, 0, 0, 0.06, sd)) * endk
+		var crest := (y1 - y0) * (0.75 + 0.35 * N2(z, 1, 0, 0.04, sd + 3.0)) * (0.6 + 0.4 * endk)
+		var x := -cos(a) * w * (1.0 + 0.25 * N2(z, u * 5.0, 0, 0.3, sd + 5.0))
+		var y := y0 + sin(a) * crest + absf(N2(z, u * 3.0, 0, 0.15, sd + 7.0)) * 3.0 * sin(a)
+		return Vector3(x, y, z)
+	for i in NZ:
+		for j in NP:
+			var A: Vector3 = prof.call(i, j)
+			var B: Vector3 = prof.call(i, j + 1)
+			var C: Vector3 = prof.call(i + 1, j)
+			var D: Vector3 = prof.call(i + 1, j + 1)
+			for v in [A, C, B, B, C, D]:
+				st.add_vertex(v)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m2: Material = mat
+	if mat is StandardMaterial3D:
+		m2 = (mat as StandardMaterial3D).duplicate()
+		(m2 as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m2
+	return mi
+
+
+## Farbe der Durchflug-Felsen je Welt
+func massif_col(x: float, y: float, s: float, sd: float) -> Color:
+	var gm := str(HW.get("gmat", ""))
+	if gm == "ice":
+		# Eisfels: weiß-blau, tiefblaue Spalten
+		var n := N2(x, y, s, 0.06, sd + 3.0)
+		var c := Color(0.82, 0.92, 1.0).lerp(Color(0.55, 0.75, 0.95), clampf(n * 0.8 + 0.3, 0.0, 1.0))
+		if absf(N2(x, y, s, 0.05, sd + 9.0)) < 0.06:
+			c = Color(0.15, 0.4, 0.75)
+		return c
+	if gm == "lava":
+		# Lavafels: schwarzer Basalt mit glühenden Rissen
+		var c2 := Color(0.11, 0.085, 0.08).lerp(Color(0.2, 0.12, 0.1), N2(x, y, s, 0.08, sd) * 0.5 + 0.5)
+		var v := absf(N2(x, y, s, 0.045, sd + 17.0))
+		if v < 0.05:
+			c2 = Color(1.0, 0.42, 0.06).lerp(Color(1.0, 0.8, 0.3), 1.0 - v / 0.05)
+		return c2
+	return terr_col(x, y, s, sd)
+
+var _mass_mats := {}
+func massif_mat(inner: bool) -> Material:
+	var key := "i" if inner else "o"
+	if _mass_mats.has(key):
+		return _mass_mats[key]
+	var gm := str(HW.get("gmat", ""))
+	var m: Material
+	if gm == "lava":
+		var sm := ShaderMaterial.new()
+		sm.shader = load("res://tunnel2.gdshader") if not inner else load("res://tunnel.gdshader")
+		sm.set_shader_parameter("glow", 0.9)
+		sm.set_shader_parameter("rough", 0.75)
+		sm.set_shader_parameter("detail", M.assets.tex("T_rock_map"))
+		m = sm
+	elif gm == "ice":
+		var im := StandardMaterial3D.new()
+		im.vertex_color_use_as_albedo = true
+		im.roughness = 0.15
+		im.metallic = 0.1
+		im.metallic_specular = 0.9
+		im.rim_enabled = true
+		im.rim = 0.5
+		im.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+		im.specular_mode = BaseMaterial3D.SPECULAR_TOON
+		im.cull_mode = BaseMaterial3D.CULL_BACK if inner else BaseMaterial3D.CULL_DISABLED
+		var nt: Texture2D = M.assets.normal_from_bump("T_rock_bump", 1.5)
+		if nt != null:
+			im.normal_enabled = true
+			im.normal_texture = nt
+			im.normal_scale = 0.5
+			im.uv1_triplanar = true
+			im.uv1_world_triplanar = true
+			im.uv1_scale = Vector3.ONE * 0.06
+		m = im
+	else:
+		m = _terr_mat_in() if inner else terr_mat()
+	_mass_mats[key] = m
+	return m
+
+## Weltmerkmal am Durchflug-Felsen
+func _massif_deco(s: float, D: float, hx: float, hy: float, rx: float, ry: float, top: float, outer: Callable) -> void:
+	var gm := str(HW.get("gmat", ""))
+	var pn := str(HW.get("pano", ""))
+	var tr: Transform3D = M.frame(s)
+	if gm == "ice":
+		# Eiszapfen am Bogen und Eiskristalle obendrauf
+		for k in rng.randi_range(6, 11):
+			var x := hx + rng.randf_range(-rx * 0.8, rx * 0.8)
+			var y := hy + ry * sqrt(maxf(0.0, 1.0 - pow((x - hx) / rx, 2.0))) * 0.95
+			var h := rng.randf_range(1.5, 4.5)
+			var ic := _mesh_node(_crystal_mesh(), M.assets.mat("M2.ice"))
+			var zz := rng.randf_range(-D * 0.4, D * 0.4)
+			var t2: Transform3D = M.frame(s + zz)
+			ic.transform = Transform3D(t2.basis * Basis.from_euler(Vector3(PI, 0, 0)) * Basis.from_scale(Vector3(0.9, h, 0.9)), t2.origin + t2.basis.x * x + t2.basis.y * (y - h * 0.45))
+			_add_static(ic, s + 20.0, s - 20.0)
+		for k in rng.randi_range(3, 6):
+			var a := rng.randf_range(0.4, PI - 0.4)
+			var p: Vector2 = outer.call(a, s)
+			var cr := _mesh_node(_crystal_mesh(), M.assets.mat("M2.ice"))
+			var h2 := rng.randf_range(4.0, 10.0)
+			cr.transform = Transform3D(tr.basis * Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), 0, rng.randf_range(-0.4, 0.4))) * Basis.from_scale(Vector3(2.0, h2, 2.0)), tr.origin + tr.basis.x * p.x + tr.basis.y * (p.y + h2 * 0.3))
+			_add_static(cr, s + 20.0, s - 20.0)
+	elif gm == "lava":
+		# Lava tropft aus dem Bogen, Glut am Fuß
+		var gl: Node3D = M.assets.glow(Color(1.0, 0.42, 0.08), rx * 2.6, 0.45)
+		gl.global_transform = Transform3D(Basis(), tr.origin + tr.basis.x * hx + tr.basis.y * (hy - ry))
+		_add_static(gl, s + 10.0, s - 10.0)
+		for k in 3:
+			var x2 := hx + rng.randf_range(-rx * 0.6, rx * 0.6)
+			var g2: Node3D = M.assets.glow(Color(1.0, 0.55, 0.15), rng.randf_range(2.5, 4.0), 0.8)
+			g2.global_transform = Transform3D(Basis(), tr.origin + tr.basis.x * x2 + tr.basis.y * (hy + ry * 0.85))
+			_add_static(g2, s + 10.0, s - 10.0)
+	elif pn == "stack" or gm == "fungus":
+		# grüne Kuppe (Meeresbogen) bzw. Pilze obendrauf
+		for k in rng.randi_range(3, 6):
+			var a2 := rng.randf_range(0.5, PI - 0.5)
+			var p2: Vector2 = outer.call(a2, s + rng.randf_range(-D * 0.3, D * 0.3))
+			var sp := SphereMesh.new()
+			sp.radius = 0.5
+			sp.height = 1.0
+			var bush := _mesh_node(sp, M.assets.mat("M.mushCap") if gm == "fungus" else _unshaded(Color(0.2, 0.45, 0.2)))
+			if gm != "fungus":
+				var bm := StandardMaterial3D.new()
+				bm.albedo_color = Color(0.22, 0.5, 0.22)
+				bm.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+				bush.material_override = bm
+			var r := rng.randf_range(3.0, 6.0)
+			bush.scale = Vector3(r * 1.6, r * 0.6, r * 1.4)
+			bush.global_transform = Transform3D(tr.basis * Basis.from_scale(bush.scale), tr.origin + tr.basis.x * p2.x + tr.basis.y * (p2.y - 0.5))
+			_add_static(bush, s + 20.0, s - 20.0)

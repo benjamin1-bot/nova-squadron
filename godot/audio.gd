@@ -15,7 +15,7 @@ var sfx_on := true
 
 func _ready() -> void:
 	music = AudioStreamPlayer.new()
-	music.volume_db = -7.0
+	music.volume_db = -11.0
 	add_child(music)
 	music.finished.connect(func(): gap_t = 2.0 if cat != "over" else -1.0)
 	for i in 14:

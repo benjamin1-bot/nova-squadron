@@ -110,16 +110,11 @@ func spawn_fork(s: float) -> void:
 	for k in 5:
 		add_obst(s + k * L / 4.0, 0.0, (gy + top) / 2.0, hw, (top - gy) / 2.0, L / 8.0 + 1.0)
 	var wall := Node3D.new()
-	if surf:
-		for k in 7:
-			var r := MeshInstance3D.new()
-			r.mesh = M.world.spire_mesh()
-			r.material_override = M.world.rock_mat_for_world()
-			var h := top - gy + rand(4, 14)
-			r.scale = Vector3(hw * 2.2, h, hw * 2.0)
-			r.position = Vector3(rand(-1, 1), gy + h * 0.42, -k * L / 6.0)
-			r.rotation.y = rand(0, 6)
-			wall.add_child(r)
+	var in_tun: bool = not M._in_tunnel(s + L * 0.5).is_empty()
+	if surf or in_tun or not M.W.has("station"):
+		# natürlicher Felsgrat als Trennwand (ein durchgehender Fels, keine Reihe einzelner Spitzen)
+		var mat: Material = M.world.tun_rock_mat(M.world.tunnel_key()) if in_tun else M.world.rock_mat_for_world()
+		wall.add_child(M.world.divider_wall(L, hw, gy - 4.0, top + 6.0, mat))
 	else:
 		wall.add_child(mk("box", M.assets.mat("M.stationHex"), hw * 2, top - gy, L, 0, (gy + top) / 2, -L / 2))
 		wall.add_child(mk("box", M.assets.mat("M.stationOr"), hw * 2 + 0.6, 2, L, 0, top, -L / 2))
