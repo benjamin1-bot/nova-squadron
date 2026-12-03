@@ -343,6 +343,7 @@ func in_tunnel(sv: float) -> bool:
 
 func update(_dt: float) -> void:
 	update_sky(_dt)
+	update_flyers(get_process_delta_time())
 	update_tunnel_hazards()
 	var ahead: float = M.s + 470.0
 	if sf != null:
@@ -1721,3 +1722,50 @@ func in_tunnel_span(s: float, x: float) -> bool:
 		if s > sp[0] - 80.0 and s < sp[1] + 25.0 and absf(x) < sp[2]:
 			return true
 	return false
+
+# ---------------- Leben in der Ferne: vorbeiziehende Verbände und Frachter ----------------
+var flyers: Array = []
+var flyby_t := 6.0
+func update_flyers(dt: float) -> void:
+	if M.game == null or M.game.state != "play":
+		return
+	flyby_t -= dt
+	if flyby_t <= 0.0 and str(HW.get("pano", "")) != "city":
+		flyby_t = rng.randf_range(7.0, 14.0)
+		_spawn_flyby()
+	for i in range(flyers.size() - 1, -1, -1):
+		var f: Dictionary = flyers[i]
+		f.t += dt
+		var n: Node3D = f.n
+		n.global_position += f.v * dt
+		if f.t > f.life:
+			n.queue_free()
+			flyers.remove_at(i)
+
+func _spawn_flyby() -> void:
+	var tr: Transform3D = M.frame(M.s + rng.randf_range(160.0, 320.0))
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var y := rng.randf_range(20.0, 70.0) if sf != null else rng.randf_range(-40.0, 60.0)
+	var start := tr.origin + tr.basis.x * side * rng.randf_range(180.0, 260.0) + tr.basis.y * y
+	var dir := (-tr.basis.x * side + -tr.basis.z * rng.randf_range(-0.3, 0.4)).normalized()
+	var big := sf == null and rng.randf() < 0.35
+	var names: Array = ["wreck_cruiser"] if big else ["fighter_green", "ally", "interceptor"]
+	var nm: String = names[rng.randi() % names.size()]
+	if not M.assets.has_model(nm):
+		return
+	var cnt := 1 if big else rng.randi_range(3, 6)
+	var speed := 22.0 if big else rng.randf_range(70.0, 110.0)
+	for k in cnt:
+		var m: Node3D = M.assets.model(nm, false)
+		M.add_child(m)
+		var off := Vector3(-(k % 2) * 2.0 + 1.0, 0, 0) * (k / 2 + 1) * 6.0 * (0 if k == 0 else 1)
+		m.global_position = start + tr.basis.y * rng.randf_range(-3, 3) + dir * (-k * 9.0) + tr.basis.z.cross(dir) * off.x
+		m.look_at(m.global_position + dir, tr.basis.y)
+		if nm != "ally":
+			m.rotate_object_local(Vector3.UP, PI)
+		if big:
+			m.scale = Vector3.ONE * 0.8
+		var fl: Node3D = M.assets.glow(Color(1.0, 0.6, 0.3) if not big else Color(0.6, 0.8, 1.0), 3.0 if not big else 14.0, 0.8)
+		m.add_child(fl)
+		fl.position = Vector3(0, 0, 3.0 if not big else 40.0)
+		flyers.append({"n": m, "v": dir * speed, "t": 0.0, "life": 600.0 / speed})
