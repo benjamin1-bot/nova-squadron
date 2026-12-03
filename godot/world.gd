@@ -296,7 +296,7 @@ func spawn_ground(s: float) -> void:
 		_add_static(grp, s + ln / 2.0, s - ln / 2.0)
 
 # ---------------- Dekor aus der HTML-Bibliothek ----------------
-func _from_lib(kind: String, s: float) -> void:
+func _from_lib(kind: String, s: float, scl := 1.0, far_x := 0.0) -> void:
 	var lst: Array = by_kind[kind]
 	if lst.is_empty() or lib_scene == null:
 		return
@@ -308,6 +308,8 @@ func _from_lib(kind: String, s: float) -> void:
 	var n: Node3D = src.duplicate()
 	var x: float = r.x
 	var y: float = r.dy
+	if far_x > 0.0:
+		x = signf(x if x != 0.0 else 1.0) * far_x
 	if sf != null and kind != "d" and in_tunnel_span(s, x):
 		return
 	if sf != null:
@@ -315,18 +317,24 @@ func _from_lib(kind: String, s: float) -> void:
 	var tr: Transform3D = M.frame(s)
 	var rot: Array = r.rot
 	var b := Basis.from_euler(Vector3(rot[0], rot[1], rot[2]), EULER_ORDER_XYZ)
-	n.transform = Transform3D(tr.basis * b * n.transform.basis, tr.origin + tr.basis.x * x + tr.basis.y * y)
+	n.transform = Transform3D(tr.basis * b * n.transform.basis * Basis.from_scale(Vector3.ONE * scl), tr.origin + tr.basis.x * x + tr.basis.y * y)
 	var ln: float = float(r.get("len", 0.0))
 	_add_static(n, s + ln + 30.0, s - 30.0)
 
 func spawn_decor(s: float) -> void:
 	if sf == null:
+		# Weltraum: dichter als zuvor – zwei Objekte pro Schritt
 		_from_lib("d", s)
+		if rng.randf() < 0.7:
+			_from_lib("d", s + rng.randf_range(-3, 3))
 		return
 	_from_lib("g", s)
 	if HW.has("decor") and not M.get("calm_decor"):
-		for k in 2:
+		for k in 3:
 			_from_lib("g", s + rng.randf_range(-3, 3))
+		# weiter draußen: große Kulissen-Objekte, damit die Landschaft nicht leer wirkt
+		if rng.randf() < 0.55:
+			_from_lib("g", s + rng.randf_range(-3, 3), rng.randf_range(1.8, 2.8), rng.randf_range(75.0, 170.0))
 	if float(sf.get("canyon", 0.0)) >= 0.5 and (str(HW.get("gmat", "")) != "fungus" or rng.randf() < 0.3):
 		_from_lib("w", s)
 
@@ -396,6 +404,26 @@ func pal_key() -> String:
 		return "stack"
 	return "grass"
 
+## Farbpalette für Berge, Massive und Tunnelberge: aus Boden- und Felsfarben dieser Welt
+var _wpal: Dictionary = {}
+func world_pal() -> Dictionary:
+	if not _wpal.is_empty():
+		return _wpal
+	var gm := str(HW.get("gmat", ""))
+	if gm == "ice" or gm == "lava":
+		_wpal = MPAL[gm]
+		return _wpal
+	var rk: Array = HW.get("rock", [0x8a8070, 0x6a6258])
+	if sf == null:
+		_wpal = {"base": rk[1], "base2": rk[1], "mid": rk[0], "rock": rk[0], "rock2": rk[1], "snow": 0xffffff, "snowH": 9999}
+	else:
+		_wpal = {"base": sf.mid, "base2": sf.low, "mid": sf.high, "rock": rk[0], "rock2": rk[1], "snow": 0xffffff, "snowH": 9999}
+		if gm == "fungus" and MPAL.has("fungus"):
+			_wpal = MPAL.fungus
+		elif str(HW.get("pano", "")) == "dune" and MPAL.has("dune"):
+			_wpal = MPAL.dune
+	return _wpal
+
 func pal_col(pal: Dictionary, e: float, n1: float, n2: float) -> Color:
 	var c := col(pal.base).lerp(col(pal.base2), n1 * 0.5 + 0.5)
 	c = c.lerp(col(pal.mid), _smq(0.22, 0.38, e) * 0.6)
@@ -406,6 +434,12 @@ func pal_col(pal: Dictionary, e: float, n1: float, n2: float) -> Color:
 	return c
 
 var bore_mat: StandardMaterial3D
+var bore_mat_in: StandardMaterial3D
+func _bore_mat_in() -> StandardMaterial3D:
+	if bore_mat_in == null:
+		bore_mat_in = _bore_mat().duplicate()
+		bore_mat_in.cull_mode = BaseMaterial3D.CULL_BACK
+	return bore_mat_in
 func _bore_mat() -> StandardMaterial3D:
 	if bore_mat == null:
 		bore_mat = StandardMaterial3D.new()
@@ -449,6 +483,9 @@ func bore_body(o: Dictionary) -> void:
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st.set_smooth_group(-1)
+		var sti := SurfaceTool.new()
+		sti.begin(Mesh.PRIMITIVE_TRIANGLES)
+		sti.set_smooth_group(-1)
 		for r in range(r0, r1):
 			var sa: float = ring_s.call(r)
 			var sb: float = ring_s.call(r + 1)
@@ -460,7 +497,7 @@ func bore_body(o: Dictionary) -> void:
 				var b: Vector2 = inner.call(ab, sa)
 				var c: Vector2 = inner.call(aa, sb)
 				var d: Vector2 = inner.call(ab, sb)
-				_q(st, [a, sa], [b, sa], [c, sb], [d, sb], ci)
+				_q(sti, [a, sa], [b, sa], [c, sb], [d, sb], ci)
 				var A: Vector2 = outer.call(aa, sa)
 				var Bo: Vector2 = outer.call(ab, sa)
 				var C: Vector2 = outer.call(aa, sb)
@@ -469,6 +506,9 @@ func bore_body(o: Dictionary) -> void:
 		st.generate_normals()
 		var mi := _mesh_node(st.commit(), mat)
 		_add_static(mi, ring_s.call(r1) + 20.0, ring_s.call(r0) - 70.0)
+		# Innenröhre nur von innen sichtbar
+		sti.generate_normals()
+		_add_static(_mesh_node(sti.commit(), o.get("mat_in", mat)), ring_s.call(r1) + 20.0, ring_s.call(r0) - 70.0)
 		r0 = r1
 		await get_tree().process_frame
 	# Mündungen: Lippe vom Innenrand zur Außenkante
@@ -521,7 +561,7 @@ func spawn_massif(s: float) -> void:
 	var ry := rng.randf_range(4.4, 7.0)
 	var hx := cx + rng.randf_range(-W * 0.18, W * 0.18)
 	var hy := rng.randf_range(-BY * 0.35, BY * 0.4)
-	var pal: Dictionary = MPAL[pal_key()]
+	var pal: Dictionary = world_pal()
 	var sd := rng.randf_range(0, 999)
 	var Hm := top - gy
 	var inner := func(a: float, ss: float) -> Vector2:
@@ -537,13 +577,19 @@ func spawn_massif(s: float) -> void:
 		var y := (hy + sa * (top - hy) * (1.0 + 0.12 * n) * tp) if sa > 0.0 else (hy + sa * (hy - gy + 12.0))
 		x += ca * (N2(x, y, ss, 0.12, sd + 5.0) * 3.5 + N2(x, y, ss, 0.35, sd + 12.0) * 1.2)
 		y += maxf(0.0, sa) * (N2(x, y, ss, 0.1, sd + 6.0) * 6.0 + N2(x, y, ss, 0.3, sd + 13.0) * 1.5)
-		return Vector2(x, maxf(y, gy - 12.0))
+		var pt := Vector2(x, maxf(y, gy - 12.0))
+		var ip: Vector2 = inner.call(a, ss)
+		var cc := Vector2(hx, hy)
+		var need := (ip - cc).length() + 4.0
+		if (pt - cc).length() < need:
+			pt = cc + (pt - cc).normalized() * need
+		return pt
 	var col_out := func(x: float, y: float, ss: float) -> Color:
 		return pal_col(pal, (y - gy) / (Hm * 1.1) + N2(x, y * 1.5, ss, 0.05, sd + 7.0) * 0.18, N2(x, ss, 0, 0.05, sd + 9.0), N2(x, y, ss, 0.12, sd + 11.0))
 	var col_in := func(x: float, y: float, ss: float) -> Color:
 		var c: Color = col_out.call(x, y, ss)
 		return Color(c.r * 0.72, c.g * 0.72, c.b * 0.72)
-	await bore_body({"s0": s - D / 2.0, "len": D, "inner": inner, "outer": outer, "col_in": col_in, "col_out": col_out, "sd": sd, "seg": 32, "step": 3.0, "lip": 2.5, "nl": 6})
+	await bore_body({"s0": s - D / 2.0, "len": D, "inner": inner, "outer": outer, "col_in": col_in, "col_out": col_out, "sd": sd, "seg": 32, "step": 3.0, "lip": 2.5, "nl": 6, "mat_in": _bore_mat_in()})
 	if str(HW.get("gmat", "")) == "lava":
 		var gl: Node3D = M.assets.glow(Color.hex(0xff6020ff), rx * 3.0, 0.5)
 		gl.global_transform = Transform3D(Basis(), _w(s, hx, hy))
@@ -923,7 +969,29 @@ func tunnel_key() -> String:
 	var gm := str(HW.get("gmat", ""))
 	if gm == "ice" or gm == "lava":
 		return gm
-	return "rock"
+	# Welten ohne eigenen Höhlentyp: Höhlenwände aus den Felsfarben dieser Welt
+	if not TUN.has("welt"):
+		var rk: Array = HW.get("rock", [0x8a8070, 0x6a6258])
+		var r0 := col(rk[0])
+		var r1 := col(rk[1])
+		var acc := col(HW.get("rim", 0xffffff))
+		var light := col(HW.get("motes", 0xffe0b0))
+		var fg := col(HW.fog)
+		var c1 := Color(r0.r * 0.62, r0.g * 0.62, r0.b * 0.62)
+		var c2 := Color(r1.r * 0.28, r1.g * 0.28, r1.b * 0.28)
+		var lab := "HÖHLE"
+		var deco := "rock"
+		if gm == "fungus":
+			lab = "PILZHÖHLE"
+			acc = Color.hex(0x60ffd0ff)
+		elif str(HW.get("pano", "")) == "dune":
+			lab = "SANDSTEINSCHLUCHT"
+		elif str(HW.get("pano", "")) == "stack":
+			lab = "MEERESGROTTE"
+			acc = Color.hex(0x40e0ffff)
+			deco = "ice"
+		TUN["welt"] = {"label": lab, "c1": c1.to_rgba32() >> 8, "c2": c2.to_rgba32() >> 8, "c3": acc.to_rgba32() >> 8, "glow": 0.05, "light": light.to_rgba32() >> 8, "deco": deco, "fog": Color(fg.r * 0.35, fg.g * 0.35, fg.b * 0.35).to_rgba32() >> 8}
+	return "welt"
 
 func tunnel_mat(key: String) -> ShaderMaterial:
 	if tun_mats.has(key):
@@ -936,6 +1004,15 @@ func tunnel_mat(key: String) -> ShaderMaterial:
 	m.set_shader_parameter("metal", 0.3 if st.get("gloss", false) else 0.0)
 	m.set_shader_parameter("detail", M.assets.tex("T_rock_map"))
 	tun_mats[key] = m
+	return m
+
+## Material für Säulen im Tunnel: von allen Seiten sichtbar (die Röhre selbst nur von innen)
+func tunnel_mat2(key: String) -> ShaderMaterial:
+	if tun_mats.has(key + "_2"):
+		return tun_mats[key + "_2"]
+	var m: ShaderMaterial = tunnel_mat(key).duplicate()
+	m.shader = load("res://tunnel2.gdshader")
+	tun_mats[key + "_2"] = m
 	return m
 
 func tunnel_r(a: float, s: float) -> float:
@@ -974,8 +1051,9 @@ func spawn_tunnel_body(s0: float, ln: float, key: String) -> void:
 		await spawn_tunnel_mountain(s0, ln, key, ci, sd)
 	else:
 		var st: Dictionary = TUN[key]
-		var c1 := col(st.c1)
-		var c2 := col(st.c2)
+		var rk: Array = HW.get("rock", [st.c1, st.c2])
+		var c1 := col(rk[0])
+		var c2 := col(rk[1]).darkened(0.35)
 		var c3 := col(st.c3)
 		var R0 := rng.randf_range(55, 72)
 		var outer := func(a: float, s: float) -> Vector2:
@@ -984,14 +1062,18 @@ func spawn_tunnel_body(s0: float, ln: float, key: String) -> void:
 			var e := minf(1.0, minf(s - s0, s0 + ln - s) / 34.0)
 			var tap := 0.55 + 0.45 * sin(maxf(0.0, e) * PI / 2.0)
 			var R := R0 * tap * (1.0 + N2(ca * 2.0, sa * 2.0, s * 0.02, 1.0, sd) * 0.26 + N2(ca * 6.0, sa * 6.0, s * 0.06, 1.0, sd + 4.0) * 0.08) * (0.85 + 0.15 * sin(clampf((s - s0) / ln, 0.0, 1.0) * PI))
-			return Vector2(ca * R, sa * R * 0.84)
+			var ip: Vector2 = inner_pt(a, s)
+			var o := Vector2(ca * R, sa * R * 0.84)
+			if o.length() < ip.length() + 6.0:
+				o = o.normalized() * (ip.length() + 6.0)
+			return o
 		var co := func(x: float, y: float, s: float) -> Color:
 			var n := N2(x, y, s, 0.05, sd + 9.0) * 0.5 + 0.5
 			var c := c2.lerp(c1, clampf(n * 1.4, 0.0, 1.0))
 			if n > 0.78:
 				c = c.lerp(c3, 0.35)
 			return c
-		await bore_body({"s0": s0, "len": ln, "inner": inner, "outer": outer, "col_in": ci, "col_out": co, "mat": tunnel_mat(key), "sd": sd, "lip": 4.0})
+		await bore_body({"s0": s0, "len": ln, "inner": inner, "outer": outer, "col_in": ci, "col_out": co, "mat": _bore_mat(), "mat_in": tunnel_mat(key), "sd": sd, "lip": 4.0})
 
 var crys_mesh: CylinderMesh
 func _crystal_mesh() -> CylinderMesh:
@@ -1201,7 +1283,7 @@ func spawn_tpillar(s: float, key: String) -> void:
 	var cx := px + ux * tm
 	var cy := py + uy * tm
 	var r_end := rng.randf_range(3.6, 5.0)
-	var m := _mesh_node(pillar_mesh(key), tunnel_mat(key))
+	var m := _mesh_node(pillar_mesh(key), tunnel_mat2(key))
 	var tr: Transform3D = M.frame(s)
 	var b := Basis.from_euler(Vector3(0, 0, ang - PI / 2.0)) * Basis.from_scale(Vector3(r_end, L, r_end * rng.randf_range(0.8, 1.15)))
 	m.transform = Transform3D(tr.basis * b, tr.origin + tr.basis.x * cx + tr.basis.y * cy)
@@ -1522,7 +1604,7 @@ func spawn_shafts(s: float) -> void:
 # ---------------- Tunnel im Bergrücken: der Berg steht auf dem Boden und reicht über die ganze Breite ----------------
 var tunnel_spans: Array = []   # [s0, s1, halbe Breite] – dort kein Bodendekor
 func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: float) -> void:
-	var pal: Dictionary = MPAL[pal_key()]
+	var pal: Dictionary = world_pal()
 	var gy := -(BY + 8.0)
 	var XW := rng.randf_range(115.0, 145.0)
 	var Hb := rng.randf_range(72.0, 98.0)

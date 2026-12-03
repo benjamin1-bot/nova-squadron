@@ -759,7 +759,7 @@ func _world_events(dt: float) -> void:
 					var r := rand(1.4, 2.4)
 					var mi := MeshInstance3D.new()
 					mi.mesh = M.rock_meshes[rng.randi() % M.rock_meshes.size()]
-					mi.material_override = M.tunnel_mat
+					mi.material_override = M.world.tun_rock_mat(M.world.tunnel_key()) if M.world != null and not M.world.TUN.is_empty() else M.tunnel_mat
 					var e := add_enemy("thrown", mi, {"hp": 3.0, "maxhp": 3.0, "radius": r * 0.95, "score": 40, "collide": 22.0, "bs": r * 0.5, "env": true})
 					e.x = clampf(M.ship_x + rand(-10, 10), -BX, BX)
 					e.y = BY + 4
@@ -1049,12 +1049,22 @@ func _spawn_spout() -> void:
 	outer.mesh = st.commit()
 	outer.material_override = wm
 	g.add_child(outer)
-	for i in 5:
+	# Wolke oben am Wasserschlauch (weiche Dunstballen statt Steinen)
+	var cm := StandardMaterial3D.new()
+	cm.albedo_color = Color(0.78, 0.84, 0.9, 0.55)
+	cm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cm.roughness = 1.0
+	cm.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	var sph := SphereMesh.new()
+	sph.radius = 0.5
+	sph.height = 1.0
+	for i in 9:
 		var cl := MeshInstance3D.new()
-		cl.mesh = M.rock_meshes[rng.randi() % M.rock_meshes.size()]
-		cl.material_override = pbr(Color(0.42, 0.48, 0.54), 0.0, 1.0)
-		cl.scale = Vector3(rand(12, 22), rand(4, 7), rand(12, 22)) * 0.5
-		cl.position = Vector3(rand(-14, 14), H + rand(-1, 4), rand(-14, 14))
+		cl.mesh = sph
+		cl.material_override = cm
+		cl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cl.scale = Vector3(rand(14, 24), rand(6, 10), rand(14, 24))
+		cl.position = Vector3(rand(-16, 16), H + rand(0, 6), rand(-16, 16))
 		g.add_child(cl)
 	M.add_child(g)
 	spouts.append({"g": g, "o": outer, "s": M.s + 150, "x": rand(-BX * 0.7, BX * 0.7), "vx": rand(-3, 3), "hit": false, "t": 0.0})

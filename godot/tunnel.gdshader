@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, diffuse_toon, specular_toon;
+render_mode cull_back, diffuse_toon, specular_toon;
 // Höhlenwand wie tunnelMat der HTML-Version: Vertexfarbe, leichtes Eigenleuchten (uGlow), optional glänzend
 uniform float glow = 0.1;
 uniform float rough = 0.8;
