@@ -201,10 +201,35 @@ func show_main() -> void:
 
 # ---------- Hangar ----------
 func show_hangar() -> void:
-	var v := _frame("HANGAR", 900, 640)
+	var v := _frame("HANGAR", 960, 700)
 	var s: Dictionary = M.get_save()
 	var cr := int(s.get("cr", 0))
 	v.add_child(lab("◆ %d KRISTALLE  –  Kristalle gibt es für Bosse, große Gegner und komplette Würfelreihen" % cr, 18, Color(1.0, 0.85, 0.4)))
+	# Schiffswahl
+	var shipsel := str(s.get("shipsel", "prism"))
+	var owned: Array = s.get("ships", ["prism"])
+	var sr := HBoxContainer.new()
+	sr.alignment = BoxContainer.ALIGNMENT_CENTER
+	sr.add_theme_constant_override("separation", 12)
+	v.add_child(sr)
+	for sd in M.game.SHIPS if M.game != null else []:
+		var sid: String = sd.id
+		var has := owned.has(sid)
+		var label := "%s\n%s\n%s" % [sd.n, sd.d, ("◉ GEWÄHLT" if sid == shipsel else ("WÄHLEN" if has else "◆ %d KAUFEN" % int(sd.cost)))]
+		var acc: Color = sd.acc
+		var b := _sbtn(label, func():
+			var s3: Dictionary = M.get_save()
+			var ow: Array = s3.get("ships", ["prism"])
+			if not ow.has(sid):
+				if int(s3.get("cr", 0)) < int(sd.cost):
+					return
+				M.put_save("cr", int(s3.get("cr", 0)) - int(sd.cost))
+				ow.append(sid)
+				M.put_save("ships", ow)
+			M.put_save("shipsel", sid)
+			show_hangar(), Color(acc.r * 0.25, acc.g * 0.25, acc.b * 0.25, 0.7), acc if sid == shipsel else Color(acc.r, acc.g, acc.b, 0.45), Color(1, 1, 1), 270, 92, 15, Color(0, 0, 0, 0), 12)
+		sr.add_child(b)
+	v.add_child(lab("Das gewählte Schiff gilt ab dem nächsten Start.", 13, Color(0.6, 0.75, 0.85)))
 	var g := GridContainer.new()
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 16)
@@ -369,7 +394,12 @@ func _col_at(x: float, y: float, items: Array) -> void:
 func show_pause() -> void:
 	_overlay(0.7)
 	var vs := _vs()
-	_title("PAUSE", 40, 70)
+	_title("PAUSE", 40, 40)
+	if M.game != null and M.game.has_method("challenge_text"):
+		var ctl := lab(M.game.challenge_text(), int(14 * (_vs().y / 585.0)), Color(1.0, 0.88, 0.5))
+		ctl.position = Vector2(0, 118 * (_vs().y / 585.0))
+		ctl.size = Vector2(_vs().x, 60 * (_vs().y / 585.0))
+		root.add_child(ctl)
 	var s: Dictionary = M.get_save()
 	var mus: bool = s.get("music", true)
 	var opts := HBoxContainer.new()
@@ -386,7 +416,7 @@ func show_pause() -> void:
 		M.put_meta_val("gfx", order[(order.find(gm) + 1) % 4])
 		M.apply_gfx()
 		show_pause(), Color(0.04, 0.12, 0.2, 0.6), Color(0.37, 0.89, 1.0, 0.4), Color(0.75, 0.91, 1.0), 200, 40, 15, Color(0, 0, 0, 0), 10))
-	_col_at(vs.x / 2.0, 170, [_big("W E I T E R", func():
+	_col_at(vs.x / 2.0, 205, [_big("W E I T E R", func():
 		clear()
 		get_tree().paused = false), _big("N E U S T A R T", func():
 		get_tree().paused = false

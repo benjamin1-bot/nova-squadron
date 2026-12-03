@@ -241,6 +241,9 @@ var noise := FastNoiseLite.new()
 var outline_mat: ShaderMaterial
 var assets: Node
 var aim := Vector2.ZERO
+var speed_mul := 1.0
+var fog_boost := 0.0  # Sichtverschlechterung durch Wetter (Sandsturm, Blitz)
+var fire_mul := 1.0
 var world: Node
 var rock_mat: StandardMaterial3D
 var tunnel_mat: StandardMaterial3D
@@ -531,7 +534,7 @@ func _ready() -> void:
 	if autotest:
 		audio.music_on = false
 		audio.sfx_on = false
-	game = load("res://game_x.gd").new()
+	game = load("res://game_f.gd").new()
 	add_child(game)
 	game.setup(self)
 	if menu_mode:
@@ -1160,12 +1163,35 @@ func _add_ship_details(sm: Node3D) -> void:
 	tl.position = Vector3(0.2, 1.06, 1.4)
 	g.add_child(tl)
 
+func _repaint(n: Node, cols: Dictionary) -> void:
+	for c in n.get_children():
+		_repaint(c, cols)
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		if mi.material_override is StandardMaterial3D:
+			var nm0 := (mi.material_override as StandardMaterial3D).resource_name
+			if cols.has(nm0):
+				var m0 := (mi.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
+				m0.albedo_color = cols[nm0]
+				mi.material_override = m0
+		for i in mi.mesh.get_surface_count():
+			var sm0 := mi.get_surface_override_material(i)
+			if sm0 is StandardMaterial3D and cols.has(sm0.resource_name):
+				var m1 := (sm0 as StandardMaterial3D).duplicate() as StandardMaterial3D
+				m1.albedo_color = cols[sm0.resource_name]
+				mi.set_surface_override_material(i, m1)
+
 func _make_ship() -> void:
 	ship = Node3D.new()
-	var sm: Node3D = assets.model("ship")
-	sm.scale = Vector3.ONE * 0.8
+	# Schiffswahl aus dem Hangar
+	var sel := str(get_save().get("shipsel", "prism"))
+	var sm: Node3D = assets.model("ally" if sel == "smaragd" and assets.has_model("ally") else "ship")
+	sm.scale = Vector3.ONE * (0.88 if sel == "bollwerk" else 0.8)
 	ship.add_child(sm)
-	_add_ship_details(sm)
+	if sel != "smaragd":
+		_add_ship_details(sm)
+	if sel == "bollwerk":
+		_repaint(sm, {"M.shipHull": Color(0.32, 0.33, 0.36), "M.shipAccent": Color(0.8, 0.12, 0.16)})
 	ship_flames = []
 	ship_shield = null
 	_find_ship_parts(sm)
@@ -1330,9 +1356,9 @@ func _update_ship(dt: float) -> void:
 	var ks := minf(1.0, dt * 12.0)
 	ship_target += (t_raw - ship_target) * ks
 	var rolling: bool = game.roll_t > 0.0
-	var km := minf(1.0, dt * (10.0 if rolling else 6.5))
+	var km := minf(1.0, dt * (10.0 if rolling else 6.5) * speed_mul)
 	var mv := (ship_target - Vector2(ship_x, ship_y)) * km
-	var lim := (60.0 if rolling else 42.0) * dt
+	var lim := (60.0 if rolling else 42.0) * dt * speed_mul
 	if mv.length() > lim:
 		mv = mv.normalized() * lim
 	var px := ship_x
@@ -1376,7 +1402,8 @@ func _update_ship(dt: float) -> void:
 	else:
 		if world != null and world.HW.has("fog"):
 			env.fog_light_color = env.fog_light_color.lerp(world.MC(world.HW.fog), minf(1.0, dt * 2.5))
-		env.fog_density = lerpf(env.fog_density, fog_base * (1.0 - 0.75 * k_in), minf(1.0, dt * 2.0))
+		fog_boost = maxf(0.0, fog_boost - dt * 0.6)
+		env.fog_density = lerpf(env.fog_density, fog_base * (1.0 - 0.75 * k_in) * (1.0 + fog_boost), minf(1.0, dt * 2.0))
 	if game.roll_t > 0.0:
 		var k: float = 1.0 - game.roll_t / game.ROLL
 		ship.rotate_object_local(Vector3.FORWARD, game.roll_dir * (k * k * (3.0 - 2.0 * k)) * TAU)

@@ -825,8 +825,9 @@ func spawn_overtaker() -> void:
 	introduce("over", "VON HINTEN – ÜBERHOLT DICH!")
 
 func spawn_layer() -> void:
-	var g := make_shieldship()
-	g.get_meta("bub").queue_free()
+	var g: Node3D = M.assets.model("layer") if M.assets.has_model("layer") else make_shieldship()
+	if g.has_meta("bub"):
+		g.get_meta("bub").queue_free()
 	var e := add_enemy("layer", g, {"hp": 6.0, "maxhp": 6.0, "radius": 3.0, "score": 260, "collide": 30.0})
 	var sd := -1.0 if rng.randf() < 0.5 else 1.0
 	e.sd = sd
@@ -1983,7 +1984,7 @@ func _fire(dt: float) -> void:
 	fire_t -= dt
 	if fire_t > 0:
 		return
-	fire_t = (0.15 - wlv * 0.006) if wpn == "Z" else (0.12 - wlv * 0.005)
+	fire_t = ((0.15 - wlv * 0.006) if wpn == "Z" else (0.12 - wlv * 0.005)) / M.fire_mul
 	var shots: Array = []
 	if wpn == "P":
 		var n: int = [1, 2, 2, 3, 3, 4][wlv]

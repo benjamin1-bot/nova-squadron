@@ -95,7 +95,7 @@ func maybe_passage() -> bool:
 	if wave % 4 != 0 and (wave + 1) % 4 != 0 and (wave % 4 == 1 or rng.randf() < 0.4):
 		start_passage()
 		return true
-	if wave % 4 != 0 and (wave + 1) % 4 != 0 and rng.randf() < 0.35 and not M._near_tunnel(M.s + 260.0, 140.0):
+	if wave % 4 != 0 and (wave + 1) % 4 != 0 and rng.randf() < 0.55 and not M._near_tunnel(M.s + 260.0, 140.0):
 		spawn_fork(M.s + 260.0)
 	return false
 
@@ -140,8 +140,8 @@ func spawn_fork(s: float) -> void:
 	# links: Energiewürfel-Spur
 	var cset := {"n": 8, "got": 0, "missed": false}
 	for i in 8:
-		var x := -BX * 0.55 + sin(i * 0.8) * 3.0
-		var y := cos(i * 0.7) * BY * 0.4
+		var x := -BX * 0.55 + sin(i * 0.8 + rand(-0.3, 0.3)) * 3.5 + rand(-1, 1)
+		var y := cos(i * 0.7) * BY * 0.35 + rand(-1.5, 1.5)
 		var g := Node3D.new()
 		var c := MeshInstance3D.new()
 		c.mesh = cube_mesh
@@ -235,19 +235,8 @@ func _update_waves(dt: float) -> void:
 
 # ---------- Felsspitzen, Säulen, Bögen (Planeten) ----------
 func _rock_column(sv: float, x: float, y0: float, y1: float, w: float) -> Node3D:
-	var g := Node3D.new()
-	var h := y1 - y0
-	var nseg := maxi(2, int(h / (w * 1.4)))
-	for i in nseg:
-		var t := (i + 0.5) / nseg
-		var mi := MeshInstance3D.new()
-		mi.mesh = M.rock_meshes[rng.randi() % M.rock_meshes.size()]
-		mi.material_override = M.rock_mat
-		var ww := w * (1.15 - t * 0.45) * rand(0.85, 1.1)
-		mi.scale = Vector3(ww, h / nseg * 0.9, ww) * 0.5
-		mi.position = Vector3(rand(-0.4, 0.4), t * h, rand(-0.4, 0.4))
-		mi.rotation = Vector3(0, rand(0, TAU), rand(-0.08, 0.08))
-		g.add_child(mi)
+	# natürliches Hindernis passend zur Welt (Felsnadel, Eisnadel, Basaltsäule, Riesenpilz, Hochhaus …)
+	var g: Node3D = M.world.natural_column(y1 - y0, w)
 	return stat(g, sv, x, y0)
 
 func spawn_spikes(sv: float) -> void:
@@ -859,11 +848,10 @@ func _world_events(dt: float) -> void:
 			var q := w_of(x + rand(-3, 3), -BY - 12, -60)
 			later(0.6, func():
 				_bolt(p, q, true)
+				# Blitz blendet kurz – Sicht wird schlechter
+				M.flash_fx = maxf(M.flash_fx, 0.45)
+				M.fog_boost = 1.6
 				M.audio.sfx("thunder", -3.0, 0.0))
-			var warnl := glow(Color(0.7, 1.0, 0.9), 16, 0.6)
-			M.add_child(warnl)
-			warnl.global_position = p
-			fxs.append({"n": warnl, "t": 0.0, "life": 0.7, "k": "ball", "s0": 10.0, "s1": 22.0})
 		"gravity":
 			ev_t = rand(5, 8)
 			g_pull = (-1.0 if rng.randf() < 0.5 else 1.0) * rand(5, 8)
@@ -882,6 +870,7 @@ func _world_events(dt: float) -> void:
 			ev_t = rand(7, 10)
 			g_pull = (-1.0 if rng.randf() < 0.5 else 1.0) * rand(4, 6.5)
 			g_t = 4.0
+			M.fog_boost = 3.0
 			toast("SANDSTURM!", Color(1.0, 0.82, 0.5))
 			if rng.randf() < 0.5:
 				for k in 1 + rng.randi() % 3:
@@ -959,25 +948,40 @@ func _thrown_rock(r: float, mat: Material) -> Dictionary:
 func _bolt(p: Vector3, q: Vector3, dmg: bool) -> void:
 	var bolt := Node3D.new()
 	M.add_child(bolt)
-	var mat := glow_line_mat(Color(0.7, 1.0, 0.95))
+	var col: Color = [Color(0.7, 1.0, 0.95), Color(0.75, 0.8, 1.0), Color(0.9, 0.85, 1.0), Color(0.6, 0.9, 1.0)][rng.randi() % 4]
+	var mat := glow_line_mat(col)
 	mat.albedo_color.a = 1.0
-	var pts: Array = [p]
-	for i in 8:
-		var t := (i + 1) / 9.0
-		pts.append(p.lerp(q, t) + Vector3(rand(-3, 3), 0, rand(-3, 3)))
-	pts.append(q)
-	for i in pts.size() - 1:
-		var a: Vector3 = pts[i]
-		var b: Vector3 = pts[i + 1]
-		var seg := MeshInstance3D.new()
-		seg.mesh = shapes.cyl
-		seg.material_override = mat
-		bolt.add_child(seg)
-		var up := (b - a).normalized()
-		var side := up.cross(Vector3(0.31, 0.5, 0.81)).normalized()
-		seg.global_transform = Transform3D(Basis(side * 0.7, up * a.distance_to(b), side.cross(up) * 0.7), (a + b) * 0.5)
-	M.flash_fx = 0.6
-	fxs.append({"n": bolt, "t": 0.0, "life": 0.25, "k": "free"})
+	var thin := glow_line_mat(Color(col.r, col.g, col.b, 0.7))
+	# Hauptstrahl mit unregelmäßigen Knicken, dazu Verästelungen
+	var _branch := func(self_ref: Callable, a: Vector3, b: Vector3, depth: int, width: float) -> void:
+		var n := rng.randi_range(6, 12)
+		var dirv := (b - a)
+		var side := dirv.cross(Vector3(0.3, 0.2, 0.9)).normalized()
+		var side2 := dirv.cross(side).normalized()
+		var pts: Array = [a]
+		for i in n - 1:
+			var tt := (i + 1.0) / n
+			var amp := dirv.length() * rand(0.04, 0.11)
+			pts.append(a.lerp(b, tt) + side * rand(-amp, amp) + side2 * rand(-amp, amp))
+		pts.append(b)
+		for i in pts.size() - 1:
+			var s0: Vector3 = pts[i]
+			var s1: Vector3 = pts[i + 1]
+			var seg := MeshInstance3D.new()
+			seg.mesh = shapes.cyl
+			seg.material_override = mat if depth == 0 else thin
+			bolt.add_child(seg)
+			var up := (s1 - s0).normalized()
+			var sd := up.cross(Vector3(0.31, 0.5, 0.81)).normalized()
+			var wv := width * rand(0.7, 1.2)
+			seg.global_transform = Transform3D(Basis(sd * wv, up * s0.distance_to(s1), sd.cross(up) * wv), (s0 + s1) * 0.5)
+			if depth < 2 and rng.randf() < (0.35 if depth == 0 else 0.2):
+				var bl := s0.distance_to(b) * rand(0.25, 0.5)
+				var bd := (up + side * rand(-1.2, 1.2) + side2 * rand(-1.2, 1.2)).normalized()
+				self_ref.call(self_ref, s0, s0 + bd * bl, depth + 1, width * 0.5)
+	_branch.call(_branch, p, q, 0, rand(0.45, 0.85))
+	M.flash_fx = maxf(M.flash_fx, rand(0.3, 0.55))
+	fxs.append({"n": bolt, "t": 0.0, "life": rand(0.18, 0.32), "k": "free"})
 	if dmg and state == "play":
 		var sw := w_of(M.ship_x, M.ship_y, 0)
 		var l: Vector3 = (q - p)
@@ -1152,7 +1156,7 @@ func update_enemy(e: Dictionary, dt: float) -> void:
 func spawn_cube_set(s0: float) -> void:
 	var n := 10
 	var cset := {"n": n, "got": 0, "missed": false}
-	var pat: String = pick(["line", "sine", "ring", "zig", "spiral"])
+	var pat: String = pick(["sine", "ring", "spiral", "drift"])
 	var cx := rand(-BX * 0.5, BX * 0.5)
 	var cy := rand(-BY * 0.4, BY * 0.4)
 	var dir := -1.0 if rng.randf() < 0.5 else 1.0
@@ -1178,6 +1182,11 @@ func spawn_cube_set(s0: float) -> void:
 				var r := 2 + t * 7
 				x = cx * 0.5 + cos(a) * r
 				y = cy * 0.5 + sin(a) * r * 0.7
+		if pat == "drift":
+			x = cx + sin(t * 2.3 + cy) * BX * 0.4 + sin(t * 7.1) * 2.0
+			y = cy + sin(t * 3.7 + cx) * BY * 0.3
+		x += rand(-0.9, 0.9)
+		y += rand(-0.7, 0.7)
 		x = clampf(x, -BX * 0.9, BX * 0.9)
 		y = clampf(y, -BY * 0.8, BY * 0.8)
 		var g := Node3D.new()

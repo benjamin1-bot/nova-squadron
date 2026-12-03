@@ -213,6 +213,7 @@ func mat(name: String, outline := true) -> StandardMaterial3D:
 	else:
 		m = StandardMaterial3D.new()
 	_apply_detail(m, name)
+	m.resource_name = name
 	mats[key] = m
 	return m
 

@@ -77,6 +77,7 @@ func setup(main) -> void:
 	next_pillar = M.s + 250.0
 	next_deck = M.s - 40.0
 	next_ring = M.s + 200.0
+	next_bill = M.s + 40.0
 	if HW.get("deck", false):
 		for nm in ["deck", "deck2"]:
 			if ResourceLoader.exists("res://assets/models/%s.glb" % nm):
@@ -344,6 +345,7 @@ func in_tunnel(sv: float) -> bool:
 func update(_dt: float) -> void:
 	update_sky(_dt)
 	update_flyers(get_process_delta_time())
+	update_life(get_process_delta_time())
 	update_tunnel_hazards()
 	var ahead: float = M.s + 470.0
 	if sf != null:
@@ -963,35 +965,32 @@ var tun_mats := {}
 var tpillars: Array = []
 var spore_guns: Array = []
 
+## Höhlenprofil je Welt: Farben, Adern, Licht, Deko und Form (rau, hoch/flach) – jede Welt anders
+const TPROF := {
+	"OZEANWELT THALASSA": {"label": "MEERESGROTTE", "c1": 0x3e6e72, "c2": 0x0c2230, "c3": 0x50f0ff, "glow": 0.1, "light": 0x40e0ff, "deco": "algae", "fog": 0x041a24, "veins": true, "rough": 0.8, "sx": 1.05, "sy": 0.95},
+	"PILZWALD MYKOS": {"label": "PILZHÖHLE", "c1": 0x5a2a6a, "c2": 0x1a0a22, "c3": 0x60ffd0, "glow": 0.14, "light": 0x60ffd0, "deco": "mush", "fog": 0x10061a, "veins": true, "rough": 1.1, "sx": 1.0, "sy": 1.0},
+	"WÜSTENPLANET ARRAKON": {"label": "SANDSTEINSCHLUCHT", "c1": 0xc8945a, "c2": 0x6a3c1e, "c3": 0xf0d090, "glow": 0.05, "light": 0xffc070, "deco": "sand", "fog": 0x2a1808, "bands": true, "rough": 0.7, "sx": 0.82, "sy": 1.3},
+	"GEWITTERNEBEL": {"label": "STURMHÖHLE", "c1": 0x4a4a6e, "c2": 0x12121e, "c3": 0x80c8ff, "glow": 0.2, "light": 0x80b0ff, "deco": "arcs", "fog": 0x080818, "veins": true, "rough": 1.5, "sx": 1.0, "sy": 1.0},
+	"EREIGNISHORIZONT": {"label": "LEERE", "c1": 0x2a1a3a, "c2": 0x060208, "c3": 0xb060ff, "glow": 0.25, "light": 0xa050ff, "deco": "void", "fog": 0x05020a, "veins": true, "rough": 1.2, "sx": 1.1, "sy": 0.9},
+	"SONNENKORONA HELIOS": {"label": "GLUTHÖHLE", "c1": 0x4a3020, "c2": 0x140804, "c3": 0xffc040, "glow": 0.35, "light": 0xffb030, "deco": "lava", "fog": 0x241004, "veins": true, "rough": 1.3, "sx": 1.0, "sy": 1.0},
+}
+var tprof: Dictionary = {}
 func tunnel_key() -> String:
 	var t = HW.get("tunnel")
 	if t is Dictionary:
+		tprof = TUN[str(t.key)]
 		return str(t.key)
 	var gm := str(HW.get("gmat", ""))
 	if gm == "ice" or gm == "lava":
+		tprof = TUN[gm]
 		return gm
-	# Welten ohne eigenen Höhlentyp: Höhlenwände aus den Felsfarben dieser Welt
 	if not TUN.has("welt"):
-		var rk: Array = HW.get("rock", [0x8a8070, 0x6a6258])
-		var r0 := col(rk[0])
-		var r1 := col(rk[1])
-		var acc := col(HW.get("rim", 0xffffff))
-		var light := col(HW.get("motes", 0xffe0b0))
-		var fg := col(HW.fog)
-		var c1 := Color(r0.r * 0.9, r0.g * 0.9, r0.b * 0.9)
-		var c2 := Color(r1.r * 0.42, r1.g * 0.42, r1.b * 0.42)
-		var lab := "HÖHLE"
-		var deco := "rock"
-		if gm == "fungus":
-			lab = "PILZHÖHLE"
-			acc = Color.hex(0x60ffd0ff)
-		elif str(HW.get("pano", "")) == "dune":
-			lab = "SANDSTEINSCHLUCHT"
-		elif str(HW.get("pano", "")) == "stack":
-			lab = "MEERESGROTTE"
-			acc = Color.hex(0x40e0ffff)
-			deco = "ice"
-		TUN["welt"] = {"label": lab, "c1": c1.to_rgba32() >> 8, "c2": c2.to_rgba32() >> 8, "c3": acc.to_rgba32() >> 8, "glow": 0.12, "light": light.to_rgba32() >> 8, "deco": deco, "fog": Color(fg.r * 0.35, fg.g * 0.35, fg.b * 0.35).to_rgba32() >> 8}
+		var pr: Dictionary = TPROF.get(str(HW.name), {})
+		if pr.is_empty():
+			var rk: Array = HW.get("rock", [0x8a8070, 0x6a6258])
+			pr = {"label": "HÖHLE", "c1": rk[0], "c2": rk[1], "c3": HW.get("rim", 0xffffff), "glow": 0.08, "light": HW.get("motes", 0xffe0b0), "deco": "rock", "fog": 0x100c08}
+		TUN["welt"] = pr
+	tprof = TUN["welt"]
 	return "welt"
 
 func tunnel_mat(key: String) -> ShaderMaterial:
@@ -1023,8 +1022,9 @@ func tunnel_r(a: float, s: float) -> float:
 	return 1.0 + (vnoise(ca * 1.6 + 5.0, sa * 1.6, s * 0.035) - 0.5) * 0.62 + (vnoise(ca * 5.0, sa * 5.0 + 3.0, s * 0.12) - 0.5) * 0.38 + (vnoise(ca * 10.0, sa * 10.0 + 7.0, s * 0.3) - 0.5) * 0.16 + ((r - 0.62) * -1.1 if r > 0.62 else 0.0)
 
 func inner_pt(a: float, s: float) -> Vector2:
-	var rr := maxf(0.84, tunnel_r(a, s))
-	return Vector2(cos(a) * (BX + 7.0) * rr, sin(a) * (BY + 6.0) * rr)
+	var rough: float = float(tprof.get("rough", 1.0))
+	var rr := maxf(0.84, 1.0 + (tunnel_r(a, s) - 1.0) * rough)
+	return Vector2(cos(a) * (BX + 7.0) * rr * float(tprof.get("sx", 1.0)), sin(a) * (BY + 6.0) * rr * float(tprof.get("sy", 1.0)))
 
 func col_in_fn(key: String) -> Callable:
 	var st: Dictionary = TUN[key]
@@ -1038,6 +1038,8 @@ func col_in_fn(key: String) -> Callable:
 		var t := clampf((rr - 0.84) / 0.7, 0.0, 1.0)
 		var n := vnoise(cos(a) * 7.0, sin(a) * 7.0, s * 0.2)
 		var c := c1.lerp(c2, clampf(t * 0.8 + (n - 0.5) * 0.4, 0.0, 1.0))
+		if st.get("bands", false):
+			c = c.lerp(c3, 0.5 * (0.5 + 0.5 * sin(y * 0.9 + n * 2.0)))
 		if veins and vnoise(cos(a) * 4.0 + 9.0, sin(a) * 4.0, s * 0.07) > 0.66:
 			c = c3
 		elif not veins and n > 0.8:
@@ -1056,25 +1058,55 @@ func spawn_tunnel_body(s0: float, ln: float, key: String) -> void:
 		var c1 := col(rk[0])
 		var c2 := col(rk[1]).darkened(0.35)
 		var c3 := col(st.c3)
-		var R0 := rng.randf_range(55, 72)
+		# jede Welt hat ihren eigenen Tunnel-Asteroiden
+		var wn := str(HW.name)
+		var sty := {"R": Vector2(55, 72), "fl": 0.84, "sx": 1.0, "amp": 0.26, "fine": 0.08, "cr": 0.0, "crack": Color(0, 0, 0, 0), "spikes": "", "fq": 2.0}
+		match wn:
+			"ASTEROIDENGÜRTEL KEPLER":
+				sty.cr = 1.0
+			"KRISTALLNEBEL":
+				sty = {"R": Vector2(60, 78), "fl": 0.68, "sx": 1.15, "amp": 0.18, "fine": 0.14, "cr": 0.0, "crack": Color(0.75, 0.5, 1.0, 1), "spikes": "crys", "fq": 1.5}
+			"SMARAGDGÜRTEL":
+				sty = {"R": Vector2(52, 66), "fl": 0.9, "sx": 0.95, "amp": 0.3, "fine": 0.1, "cr": 0.4, "crack": Color(0.3, 1.0, 0.55, 1), "spikes": "emer", "fq": 2.5}
+			"GEWITTERNEBEL":
+				sty = {"R": Vector2(58, 74), "fl": 0.8, "sx": 1.05, "amp": 0.42, "fine": 0.16, "cr": 0.0, "crack": Color(0.55, 0.8, 1.0, 1), "spikes": "rods", "fq": 3.2}
+			"EREIGNISHORIZONT":
+				sty = {"R": Vector2(50, 62), "fl": 0.6, "sx": 1.5, "amp": 0.2, "fine": 0.05, "cr": 0.0, "crack": Color(0.7, 0.35, 1.0, 1), "spikes": "void", "fq": 1.2}
+			"SONNENKORONA HELIOS":
+				sty = {"R": Vector2(56, 70), "fl": 0.92, "sx": 1.0, "amp": 0.22, "fine": 0.12, "cr": 0.0, "crack": Color(1.0, 0.6, 0.15, 1), "spikes": "glow", "fq": 2.0}
+		var R0 := rng.randf_range(sty.R.x, sty.R.y)
 		var outer := func(a: float, s: float) -> Vector2:
 			var ca := cos(a)
 			var sa := sin(a)
 			var e := minf(1.0, minf(s - s0, s0 + ln - s) / 34.0)
 			var tap := 0.55 + 0.45 * sin(maxf(0.0, e) * PI / 2.0)
-			var R := R0 * tap * (1.0 + N2(ca * 2.0, sa * 2.0, s * 0.02, 1.0, sd) * 0.26 + N2(ca * 6.0, sa * 6.0, s * 0.06, 1.0, sd + 4.0) * 0.08) * (0.85 + 0.15 * sin(clampf((s - s0) / ln, 0.0, 1.0) * PI))
+			var fq: float = sty.fq
+			var R := R0 * tap * (1.0 + N2(ca * fq, sa * fq, s * 0.02, 1.0, sd) * float(sty.amp) + N2(ca * 6.0, sa * 6.0, s * 0.06, 1.0, sd + 4.0) * float(sty.fine)) * (0.85 + 0.15 * sin(clampf((s - s0) / ln, 0.0, 1.0) * PI))
 			var ip: Vector2 = inner_pt(a, s)
-			var o := Vector2(ca * R, sa * R * 0.84)
+			var o := Vector2(ca * R * float(sty.sx), sa * R * float(sty.fl))
 			if o.length() < ip.length() + 6.0:
 				o = o.normalized() * (ip.length() + 6.0)
 			return o
+		var crack: Color = sty.crack
+		var craters: float = sty.cr
 		var co := func(x: float, y: float, s: float) -> Color:
 			var n := N2(x, y, s, 0.05, sd + 9.0) * 0.5 + 0.5
 			var c := c2.lerp(c1, clampf(n * 1.4, 0.0, 1.0))
 			if n > 0.78:
 				c = c.lerp(c3, 0.35)
+			if craters > 0.0:
+				var cn := N2(x, y, s, 0.09, sd + 31.0)
+				if cn > 0.45:
+					c = c.darkened(0.45 * craters)
+				elif cn > 0.38:
+					c = c.lightened(0.2 * craters)
+			if crack.a > 0.0:
+				var v := absf(N2(x, y, s, 0.04, sd + 41.0))
+				if v < 0.05:
+					c = crack * 1.4
 			return c
 		await bore_body({"s0": s0, "len": ln, "inner": inner, "outer": outer, "col_in": ci, "col_out": co, "mat": _bore_mat(), "mat_in": tunnel_mat(key), "sd": sd, "lip": 4.0})
+		_asteroid_spikes(str(sty.spikes), s0, ln, outer, crack)
 
 var crys_mesh: CylinderMesh
 func _crystal_mesh() -> CylinderMesh:
@@ -1097,12 +1129,17 @@ func spawn_tunnel(s0: float, ln: float) -> void:
 	var st: Dictionary = TUN[key]
 	await spawn_tunnel_body(s0, ln, key)
 	var s1 := s0 + ln
+	if ln > 220.0 and rng.randf() < 0.45 and M.game != null and M.game.has_method("spawn_fork"):
+		var fs := s0 + ln * 0.35
+		M.game.later(maxf(0.1, (fs - M.s - 260.0) / maxf(10.0, M.speed)), func():
+			if M.game.state == "play" and M.game.boss == null:
+				M.game.spawn_fork(fs))
 	# Leuchtpilze (Pilzwald) – manche schießen Sporen
 	if str(HW.get("gmat", "")) == "fungus":
 		var s := s0 + 10.0
 		while s < s1 - 6.0:
 			var a := rng.randf_range(0, TAU)
-			var rr := maxf(0.84, tunnel_r(a, s)) * 0.96
+			var rr := 0.96
 			var g := Node3D.new()
 			var n := 2 + rng.randi() % 4
 			for k in n:
@@ -1128,8 +1165,9 @@ func spawn_tunnel(s0: float, ln: float) -> void:
 				var gl: Node3D = M.assets.glow(Color.hex(0x60ffd0ff), rng.randf_range(3.5, 5.5), 0.22)
 				gl.position.y = 3.0
 				g.add_child(gl)
-			var x := cos(a) * (BX + 7.0) * rr
-			var y := sin(a) * (BY + 6.0) * rr
+			var wp0 := inner_pt(a, s) * rr
+			var x := wp0.x
+			var y := wp0.y
 			_place_wall(g, s, x, y, a)
 			_add_static(g, s + 5.0, s - 5.0)
 			if rng.randf() < 0.45:
@@ -1142,10 +1180,17 @@ func spawn_tunnel(s0: float, ln: float) -> void:
 	var nlight := 0
 	while s2 < s1 - 6.0:
 		var a := rng.randf_range(0, TAU)
-		var rr := maxf(0.84, tunnel_r(a, s2)) * 0.97
-		var x := cos(a) * (BX + 7.0) * rr
-		var y := sin(a) * (BY + 6.0) * rr
+		var wp := inner_pt(a, s2) * 0.97
+		var x := wp.x
+		var y := wp.y
 		var g := Node3D.new()
+		if deco in ["algae", "sand", "arcs", "void", "mush"]:
+			_cave_deco(g, deco, st, a, nlight)
+			nlight += 1
+			_place_wall(g, s2, x, y, a)
+			_add_static(g, s2 + 5.0, s2 - 5.0)
+			s2 += rng.randf_range(5.0, 10.0)
+			continue
 		if deco == "lava":
 			# Lavahöhle: keine Kristalle, sondern glühende Risse und Lavatropfen
 			var gl2: Node3D = M.assets.glow(Color(1.0, 0.4, 0.08), rng.randf_range(5, 9), 0.45)
@@ -1246,24 +1291,35 @@ func pillar_mesh(key: String) -> ArrayMesh:
 		var arr: Array = []
 		for v in 4:
 			var sd := rng.randf_range(0, 50)
-			var bx := rng.randf_range(-0.06, 0.06)
-			var bz := rng.randf_range(-0.06, 0.06)
+			var bx := rng.randf_range(-0.14, 0.14)
+			var bz := rng.randf_range(-0.14, 0.14)
+			var ex := rng.randf_range(0.65, 1.35)
+			var mid := rng.randf_range(-0.2, 0.2)
+			var lumps: Array = []
+			for k in 4:
+				lumps.append([rng.randf_range(0, TAU), rng.randf_range(-0.4, 0.4), rng.randf_range(0.15, 0.4)])
 			var stt := SurfaceTool.new()
 			stt.begin(Mesh.PRIMITIVE_TRIANGLES)
-			var NS := 10
-			var NY := 22
+			var NS := 12
+			var NY := 26
 			var P := func(i: int, j: int) -> Array:
 				var a := i * TAU / NS
 				var y := -0.5 + float(j) / NY
 				var u := 2.0 * y
-				var taper := 0.48 + 0.52 * u * u
-				var n := vnoise(cos(a) * 2.2 + sd, y * 9.0, sin(a) * 2.2) * 0.7 + vnoise(cos(a) * 6.0, y * 26.0 + sd, sin(a) * 6.0) * 0.3
-				var rr := taper * (0.74 + 0.5 * n)
+				# unregelmäßig: an der Engstelle verschoben, Querschnitt oval, Beulen und Kanten
+				var uu := u - mid
+				var taper := 0.38 + 0.62 * uu * uu
+				var n := vnoise(cos(a) * 1.6 + sd, y * 5.0, sin(a) * 1.6) * 0.6 + vnoise(cos(a) * 4.0, y * 14.0 + sd, sin(a) * 4.0) * 0.3 + vnoise(cos(a) * 9.0, y * 30.0, sin(a) * 9.0 + sd) * 0.1
+				var lump := 0.0
+				for L in lumps:
+					var da := absf(wrapf(a - float(L[0]), -PI, PI))
+					lump += maxf(0.0, 1.0 - da / 0.9) * maxf(0.0, 1.0 - absf(y - float(L[1])) / 0.25) * float(L[2])
+				var rr := taper * (0.55 + 0.95 * n) + lump
 				var bend := 1.0 - u * u
 				var c := c2.lerp(c1, clampf(n * 1.7 + 0.1, 0.0, 1.0))
 				if n > 0.78:
 					c = c.lerp(c3, 0.55)
-				return [Vector3(cos(a) * rr + bx * bend * 4.0, y, sin(a) * rr + bz * bend * 4.0), c]
+				return [Vector3(cos(a) * rr * ex + bx * bend * 4.0, y, sin(a) * rr / ex + bz * bend * 4.0), c]
 			for j in NY:
 				for i in NS:
 					var A: Array = P.call(i, j)
@@ -1588,6 +1644,7 @@ func visible_world(on: bool) -> void:
 # ---------------- Lichtstrahlen durch die Wolken (spawnShafts) ----------------
 var shaft_meshes: Array = []
 func spawn_shafts(s: float) -> void:
+	return
 	if sf == null or mood == "nacht" or str(HW.get("pano", "")) == "city":
 		return
 	if shaft_meshes.is_empty():
@@ -1916,3 +1973,577 @@ func _spawn_flyby() -> void:
 		m.add_child(fl)
 		fl.position = Vector3(0, 0, 3.0 if not big else 40.0)
 		flyers.append({"n": m, "v": dir * speed, "t": 0.0, "life": 600.0 / speed})
+
+# ---------------- Leben je Welt: Wale, Sandwürmer, Sporen, Schwebebahn und Reklame, Lavageysire ----------------
+var life: Array = []   # {n, t, life, f: Callable(n, k)}
+var life_t := 3.0
+var spore_p: GPUParticles3D
+var next_bill := 0.0
+
+func update_life(dt: float) -> void:
+	if sf == null or M.game == null:
+		return
+	var pn := str(HW.get("pano", ""))
+	var gm := str(HW.get("gmat", ""))
+	life_t -= dt
+	if life_t <= 0.0:
+		life_t = rng.randf_range(5.0, 9.0)
+		if pn == "stack":
+			_spawn_whale()
+		elif pn == "dune":
+			_spawn_worm()
+		elif gm == "lava":
+			_spawn_geyser()
+		elif pn == "city":
+			_spawn_train()
+	if gm == "fungus" and spore_p == null:
+		_make_spores()
+	if spore_p != null:
+		spore_p.global_transform = M.frame(M.s + 40.0)
+	if pn == "city":
+		while next_bill < M.s + 470.0:
+			if not in_tunnel(next_bill):
+				_spawn_billboard(next_bill)
+			next_bill += rng.randf_range(35.0, 70.0)
+	for i in range(life.size() - 1, -1, -1):
+		var L: Dictionary = life[i]
+		L.t += dt
+		var k: float = L.t / L.life
+		if k >= 1.0:
+			(L.n as Node).queue_free()
+			life.remove_at(i)
+			continue
+		(L.f as Callable).call(L.n, k)
+
+func _spawn_whale() -> void:
+	var s: float = M.s + rng.randf_range(140.0, 260.0)
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var x := side * rng.randf_range(BX + 25.0, 150.0)
+	var wy := -(BY + 8.0) + float(sf.get("waterY", 0.4))
+	var g := Node3D.new()
+	var body := MeshInstance3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = 0.5
+	sp.height = 1.0
+	body.mesh = sp
+	var wm := StandardMaterial3D.new()
+	wm.albedo_color = Color(0.2, 0.27, 0.36)
+	wm.roughness = 0.35
+	wm.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	wm.next_pass = M.outline_mat
+	body.material_override = wm
+	body.scale = Vector3(5.0, 4.2, 17.0)
+	g.add_child(body)
+	var belly := MeshInstance3D.new()
+	belly.mesh = sp
+	var bm2 := StandardMaterial3D.new()
+	bm2.albedo_color = Color(0.78, 0.8, 0.82)
+	bm2.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	belly.material_override = bm2
+	belly.scale = Vector3(3.6, 2.4, 13.0)
+	belly.position = Vector3(0, -1.0, -0.5)
+	g.add_child(belly)
+	for sx in [-1.0, 1.0]:
+		var fl := MeshInstance3D.new()
+		var bx := BoxMesh.new()
+		bx.size = Vector3(5.0, 0.4, 2.2)
+		fl.mesh = bx
+		fl.material_override = wm
+		fl.position = Vector3(sx * 4.0, -1.2, -3.0)
+		fl.rotation = Vector3(0, sx * 0.4, sx * -0.4)
+		g.add_child(fl)
+	var tail := MeshInstance3D.new()
+	var tb := BoxMesh.new()
+	tb.size = Vector3(8.0, 0.4, 2.6)
+	tail.mesh = tb
+	tail.material_override = wm
+	tail.position = Vector3(0, 0, 9.0)
+	g.add_child(tail)
+	M.add_child(g)
+	var tr: Transform3D = M.frame(s)
+	var dir := -1.0 if rng.randf() < 0.5 else 1.0
+	var base := tr.origin + tr.basis.x * x + tr.basis.y * wy
+	var fwd: Vector3 = -tr.basis.z * dir
+	var up: Vector3 = tr.basis.y
+	var splash := func(p: Vector3) -> void:
+		var sg: Node3D = M.assets.glow(Color(0.85, 0.95, 1.0), 14.0, 0.7)
+		M.add_child(sg)
+		sg.global_position = p
+		life.append({"n": sg, "t": 0.0, "life": 1.2, "f": func(n, kk): (n as Node3D).scale = Vector3.ONE * (1.0 + kk * 1.5) * 15.0})
+	splash.call(base - fwd * 22.0)
+	var done := [false]
+	life.append({"n": g, "t": 0.0, "life": 3.4, "f": func(n, k):
+		var u: float = k * 2.0 - 1.0
+		var p: Vector3 = base + fwd * (u * 24.0) + up * ((1.0 - u * u) * 16.0 - 6.0)
+		var v: Vector3 = (fwd * 24.0 + up * (-2.0 * u * 16.0)).normalized()
+		(n as Node3D).global_position = p
+		(n as Node3D).look_at(p + v, up)
+		if k > 0.85 and not done[0]:
+			done[0] = true
+			splash.call(base + fwd * 22.0)})
+
+func _spawn_worm() -> void:
+	var s: float = M.s + rng.randf_range(150.0, 280.0)
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var x := side * rng.randf_range(BX + 30.0, 140.0)
+	var tr: Transform3D = M.frame(s)
+	var gyw := ground_y(x, s)
+	var base := tr.origin + tr.basis.x * x + tr.basis.y * gyw
+	var fwd: Vector3 = (-tr.basis.z * (1.0 if rng.randf() < 0.5 else -1.0) + tr.basis.x * rng.randf_range(-0.5, 0.5)).normalized()
+	var up: Vector3 = tr.basis.y
+	var g := Node3D.new()
+	M.add_child(g)
+	var wm := StandardMaterial3D.new()
+	wm.albedo_color = Color(0.55, 0.42, 0.3)
+	wm.roughness = 0.9
+	wm.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	wm.next_pass = M.outline_mat
+	wm.albedo_texture = M.assets.tex("T_rock_map")
+	wm.uv1_triplanar = true
+	wm.uv1_scale = Vector3.ONE * 0.3
+	var sp := SphereMesh.new()
+	sp.radius = 0.5
+	sp.height = 1.0
+	var segs: Array = []
+	for k in 14:
+		var m := MeshInstance3D.new()
+		m.mesh = sp
+		m.material_override = wm
+		m.scale = Vector3.ONE * (7.0 - k * 0.15)
+		g.add_child(m)
+		segs.append(m)
+	var mouth := MeshInstance3D.new()
+	mouth.mesh = sp
+	mouth.material_override = _unshaded(Color(0.35, 0.05, 0.03))
+	mouth.scale = Vector3.ONE * 4.0
+	segs[0].add_child(mouth)
+	mouth.position = Vector3(0, 0, -0.35)
+	for k in 3:
+		var dust: Node3D = M.assets.glow(Color(0.85, 0.7, 0.45), 30.0, 0.35)
+		dust.position = base + fwd * (k * 20.0 - 20.0)
+		g.add_child(dust)
+	life.append({"n": g, "t": 0.0, "life": 4.5, "f": func(n, k):
+		for i in segs.size():
+			var u: float = clampf(k * 1.6 - i * 0.045, 0.0, 1.0) * 2.0 - 1.0
+			var p: Vector3 = base + fwd * (u * 40.0) + up * ((1.0 - u * u) * 26.0 - 5.0)
+			(segs[i] as Node3D).global_position = p
+			(segs[i] as Node3D).visible = u > -0.999 and u < 0.999})
+
+func _spawn_geyser() -> void:
+	var s: float = M.s + rng.randf_range(140.0, 260.0)
+	var x := (-1.0 if rng.randf() < 0.5 else 1.0) * rng.randf_range(BX + 25.0, 120.0)
+	var tr: Transform3D = M.frame(s)
+	var base := tr.origin + tr.basis.x * x + tr.basis.y * ground_y(x, s)
+	var p := GPUParticles3D.new()
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 12.0
+	pm.initial_velocity_min = 30.0
+	pm.initial_velocity_max = 48.0
+	pm.gravity = Vector3(0, -30, 0)
+	pm.scale_min = 0.6
+	pm.scale_max = 1.6
+	var gr := Gradient.new()
+	gr.set_color(0, Color(1.0, 0.85, 0.4))
+	gr.set_color(1, Color(0.5, 0.08, 0.02, 0.0))
+	var gt := GradientTexture1D.new()
+	gt.gradient = gr
+	pm.color_ramp = gt
+	var q := QuadMesh.new()
+	q.size = Vector2(2.4, 2.4)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = M.assets.tex("glowTex")
+	q.material = m
+	p.draw_pass_1 = q
+	p.process_material = pm
+	p.amount = 140
+	p.lifetime = 2.2
+	p.visibility_aabb = AABB(Vector3(-60, -10, -60), Vector3(120, 120, 120))
+	M.add_child(p)
+	p.global_position = base
+	var gl: Node3D = M.assets.glow(Color(1.0, 0.45, 0.1), 26.0, 0.6)
+	p.add_child(gl)
+	life.append({"n": p, "t": 0.0, "life": 4.0, "f": func(n, k): (n as GPUParticles3D).emitting = k < 0.55})
+
+func _make_spores() -> void:
+	spore_p = GPUParticles3D.new()
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(70, 25, 60)
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 40.0
+	pm.initial_velocity_min = 0.5
+	pm.initial_velocity_max = 2.5
+	pm.gravity = Vector3.ZERO
+	pm.turbulence_enabled = true
+	pm.scale_min = 0.4
+	pm.scale_max = 1.1
+	var gr := Gradient.new()
+	gr.set_color(0, Color(0.4, 1.0, 0.85, 0.0))
+	gr.add_point(0.3, Color(0.5, 1.0, 0.9, 0.9))
+	gr.set_color(gr.get_point_count() - 1, Color(1.0, 0.4, 0.9, 0.0))
+	var gt := GradientTexture1D.new()
+	gt.gradient = gr
+	pm.color_ramp = gt
+	var q := QuadMesh.new()
+	q.size = Vector2(0.6, 0.6)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = M.assets.tex("glowTex")
+	q.material = m
+	spore_p.draw_pass_1 = q
+	spore_p.process_material = pm
+	spore_p.amount = 260
+	spore_p.lifetime = 6.0
+	spore_p.local_coords = false
+	spore_p.visibility_aabb = AABB(Vector3(-200, -100, -200), Vector3(400, 200, 400))
+	M.add_child(spore_p)
+
+var _bill_tex: Array = []
+func _bill_texture(i: int) -> Texture2D:
+	if _bill_tex.is_empty():
+		var cols := [Color(1.0, 0.2, 0.75), Color(0.2, 0.9, 1.0), Color(1.0, 0.85, 0.2), Color(0.4, 1.0, 0.5)]
+		for c in cols:
+			var img := Image.create(128, 64, false, Image.FORMAT_RGBA8)
+			img.fill(Color(0.03, 0.02, 0.06))
+			var r2 := RandomNumberGenerator.new()
+			r2.seed = _bill_tex.size() * 31 + 7
+			img.fill_rect(Rect2i(0, 0, 128, 4), c)
+			img.fill_rect(Rect2i(0, 60, 128, 4), c)
+			for k in 5:
+				var w := r2.randi_range(8, 30)
+				img.fill_rect(Rect2i(8 + k * 24, r2.randi_range(14, 26), w, r2.randi_range(6, 20)), c.lerp(Color.WHITE, r2.randf() * 0.4))
+			img.fill_rect(Rect2i(8, 46, r2.randi_range(40, 110), 5), c * 0.8)
+			_bill_tex.append(ImageTexture.create_from_image(img))
+	return _bill_tex[i % _bill_tex.size()]
+
+func _spawn_billboard(s: float) -> void:
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var x := side * rng.randf_range(BX + 18.0, 90.0)
+	var gy := ground_y(x, s)
+	var h := rng.randf_range(22.0, 45.0)
+	var g := Node3D.new()
+	var pole := _mesh_node(BoxMesh.new(), M.assets.mat("M.stationDark"))
+	(pole.mesh as BoxMesh).size = Vector3(1.4, h, 1.4)
+	pole.position.y = h / 2.0
+	g.add_child(pole)
+	var panel := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(18, 9)
+	panel.mesh = qm
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.albedo_texture = _bill_texture(rng.randi())
+	pm.albedo_color = Color(1.6, 1.6, 1.6)
+	pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	panel.material_override = pm
+	panel.position = Vector3(0, h + 4.5, 0)
+	panel.rotation.y = -side * 0.5
+	g.add_child(panel)
+	var tr: Transform3D = M.frame(s)
+	g.transform = Transform3D(tr.basis, tr.origin + tr.basis.x * x + tr.basis.y * gy)
+	_add_static(g, s + 20.0, s - 20.0)
+
+func _spawn_train() -> void:
+	# Schwebebahn: Fahrbahn auf Stützen, darauf ein Zug, der vorbeirauscht
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var x := side * rng.randf_range(55.0, 80.0)
+	var y := -(BY + 8.0) + rng.randf_range(26.0, 34.0)
+	var s0: float = M.s + 120.0
+	var dmat: Material = M.assets.mat("M.stationDark")
+	for k in 9:
+		var ss: float = s0 + k * 30.0
+		var tr: Transform3D = M.frame(ss)
+		var g := Node3D.new()
+		var beam := _mesh_node(BoxMesh.new(), dmat)
+		(beam.mesh as BoxMesh).size = Vector3(4.0, 1.4, 31.0)
+		g.add_child(beam)
+		var post := _mesh_node(BoxMesh.new(), dmat)
+		(post.mesh as BoxMesh).size = Vector3(1.6, y + BY + 8.0, 1.6)
+		post.position.y = -(y + BY + 8.0) / 2.0
+		g.add_child(post)
+		var strip := _mesh_node(BoxMesh.new(), _unshaded(Color(0.2, 0.9, 1.0) * 1.4))
+		(strip.mesh as BoxMesh).size = Vector3(4.2, 0.2, 31.0)
+		strip.position.y = -0.8
+		g.add_child(strip)
+		g.transform = Transform3D(tr.basis, tr.origin + tr.basis.x * x + tr.basis.y * y)
+		_add_static(g, ss + 20.0, ss - 20.0)
+	var train := Node3D.new()
+	var cars := 4
+	for c in cars:
+		var car := _mesh_node(BoxMesh.new(), M.assets.mat("M.bldg"))
+		(car.mesh as BoxMesh).size = Vector3(3.6, 3.2, 12.0)
+		car.position = Vector3(0, 2.4, c * 12.6)
+		train.add_child(car)
+		var win := _mesh_node(BoxMesh.new(), _unshaded(Color(1.0, 0.85, 0.5) * 1.3))
+		(win.mesh as BoxMesh).size = Vector3(3.7, 0.8, 10.0)
+		win.position = Vector3(0, 2.8, c * 12.6)
+		train.add_child(win)
+	M.add_child(train)
+	var start_s: float = s0 + 300.0
+	var dir := -1.0
+	life.append({"n": train, "t": 0.0, "life": 6.0, "f": func(n, k):
+		var ss2: float = start_s + dir * k * 380.0
+		var tr2: Transform3D = M.frame(ss2)
+		(n as Node3D).transform = Transform3D(tr2.basis, tr2.origin + tr2.basis.x * x + tr2.basis.y * y)})
+
+
+## Höhlendeko je Höhlenart (an der Wand, lokale y-Achse zeigt in die Höhle)
+func _cave_deco(g: Node3D, deco: String, st: Dictionary, a: float, nl: int) -> void:
+	var lc := col(st.light)
+	match deco:
+		"algae":
+			# leuchtende Algenfäden und Seepocken, unten kleine Wasserlachen
+			var ceiling := sin(a) > 0.2
+			var am := _unshaded(Color(0.3, 1.0, 0.9) * 1.2, 0.85, true)
+			for k in rng.randi_range(3, 7):
+				var h := rng.randf_range(2.0, 7.0) if ceiling else rng.randf_range(0.8, 2.0)
+				var strand := _mesh_node(BoxMesh.new(), am)
+				(strand.mesh as BoxMesh).size = Vector3(0.12, 1.0, 0.12)
+				strand.scale = Vector3(1, h, 1)
+				strand.position = Vector3(rng.randf_range(-2, 2), h * 0.5, rng.randf_range(-2, 2))
+				strand.rotation = Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3))
+				g.add_child(strand)
+			for k in 3:
+				var b := _mesh_node(_crystal_mesh(), M.assets.mat("M.rock2"))
+				b.scale = Vector3(1.2, 0.8, 1.2)
+				b.position = Vector3(rng.randf_range(-2.5, 2.5), 0.3, rng.randf_range(-2.5, 2.5))
+				g.add_child(b)
+			if not ceiling and rng.randf() < 0.6:
+				var cy := CylinderMesh.new()
+				cy.top_radius = rng.randf_range(2, 4)
+				cy.bottom_radius = cy.top_radius
+				cy.height = 0.1
+				var w := _mesh_node(cy, water_mat if water_mat != null else _unshaded(Color(0.1, 0.4, 0.6), 0.7))
+				g.add_child(w)
+		"sand":
+			# Sandfälle aus Spalten und Sandhügel
+			if sin(a) > 0.3 and rng.randf() < 0.5:
+				var p := GPUParticles3D.new()
+				var pm := ParticleProcessMaterial.new()
+				pm.direction = Vector3(0, 1, 0)
+				pm.spread = 4.0
+				pm.initial_velocity_min = 4.0
+				pm.initial_velocity_max = 7.0
+				pm.gravity = Vector3(0, 9, 0)
+				pm.scale_min = 0.6
+				pm.scale_max = 1.3
+				pm.color = Color(0.95, 0.8, 0.55, 0.6)
+				var q := QuadMesh.new()
+				q.size = Vector2(0.7, 0.7)
+				var m := StandardMaterial3D.new()
+				m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+				m.vertex_color_use_as_albedo = true
+				m.albedo_texture = M.assets.tex("glowTex")
+				q.material = m
+				p.draw_pass_1 = q
+				p.process_material = pm
+				p.amount = 60
+				p.lifetime = 3.5
+				p.local_coords = true
+				p.visibility_aabb = AABB(Vector3(-10, -2, -10), Vector3(20, 50, 20))
+				g.add_child(p)
+			else:
+				var sp := SphereMesh.new()
+				sp.radius = 0.5
+				sp.height = 1.0
+				var mound := _mesh_node(sp, ground_mat if ground_mat != null else M.assets.mat("M.rock"))
+				mound.scale = Vector3(rng.randf_range(5, 9), rng.randf_range(1.2, 2.5), rng.randf_range(5, 9))
+				g.add_child(mound)
+		"arcs":
+			# Elektrische Entladungen zwischen Felsspitzen, blaues Flackerlicht
+			var spk := _mesh_node(_crystal_mesh(), M.assets.mat("M.rock2"))
+			spk.scale = Vector3(1.4, rng.randf_range(3, 6), 1.4)
+			spk.position.y = 1.5
+			g.add_child(spk)
+			var lm := _unshaded(Color(0.6, 0.85, 1.0) * 1.6, 0.9, true)
+			var pts: Array = [Vector3(0, spk.scale.y, 0)]
+			var tip := Vector3(rng.randf_range(-6, 6), rng.randf_range(4, 9), rng.randf_range(-6, 6))
+			for k in 5:
+				pts.append(pts[0].lerp(tip, (k + 1) / 6.0) + Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.8, 0.8), rng.randf_range(-0.8, 0.8)))
+			pts.append(tip)
+			for k in pts.size() - 1:
+				var p0: Vector3 = pts[k]
+				var p1: Vector3 = pts[k + 1]
+				var seg := _mesh_node(BoxMesh.new(), lm)
+				(seg.mesh as BoxMesh).size = Vector3(0.12, 1.0, 0.12)
+				var up := (p1 - p0).normalized()
+				var sd := up.cross(Vector3(0.3, 0.5, 0.8)).normalized()
+				seg.transform = Transform3D(Basis(sd, up * p0.distance_to(p1), sd.cross(up)), (p0 + p1) * 0.5)
+				g.add_child(seg)
+			g.set_meta("flicker", true)
+			if nl % 3 == 0:
+				var ol := OmniLight3D.new()
+				ol.light_color = lc
+				ol.light_energy = 1.4
+				ol.omni_range = 22.0
+				ol.position.y = 4.0
+				g.add_child(ol)
+		"void":
+			# schwebende violette Lichtkugeln und dunkle Splitter
+			for k in rng.randi_range(2, 4):
+				var sh := _mesh_node(_crystal_mesh(), _unshaded(Color(0.05, 0.02, 0.08)))
+				sh.scale = Vector3(1.0, rng.randf_range(3, 8), 1.0)
+				sh.rotation = Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5))
+				sh.position = Vector3(rng.randf_range(-2, 2), 1.5, rng.randf_range(-2, 2))
+				g.add_child(sh)
+			var orb: Node3D = M.assets.glow(lc, rng.randf_range(3, 6), 0.8)
+			orb.position.y = rng.randf_range(4, 8)
+			g.add_child(orb)
+		"mush":
+			for k in rng.randi_range(3, 6):
+				var h := rng.randf_range(0.8, 2.4)
+				var cy2 := CylinderMesh.new()
+				cy2.top_radius = h * 0.08
+				cy2.bottom_radius = h * 0.1
+				cy2.height = h
+				var stem := _mesh_node(cy2, M.assets.mat("M2.fungus"))
+				var ox := rng.randf_range(-2, 2)
+				var oz := rng.randf_range(-2, 2)
+				stem.position = Vector3(ox, h / 2.0, oz)
+				g.add_child(stem)
+				var sp2 := SphereMesh.new()
+				sp2.radius = 0.5
+				sp2.height = 1.0
+				var cap := _mesh_node(sp2, _unshaded(Color(0.4, 1.0, 0.85) * 1.2))
+				cap.scale = Vector3(h * 0.6, h * 0.22, h * 0.6)
+				cap.position = Vector3(ox, h, oz)
+				g.add_child(cap)
+			if nl % 2 == 0:
+				var gl: Node3D = M.assets.glow(lc, rng.randf_range(4, 7), 0.4)
+				gl.position.y = 2.0
+				g.add_child(gl)
+
+
+## natürliches Hindernis (statt aufgestapelter Brocken) passend zur Welt; Ursprung = Fuß, Höhe h, Breite w
+func natural_column(h: float, w: float) -> Node3D:
+	var g := Node3D.new()
+	var gm := str(HW.get("gmat", ""))
+	var pn := str(HW.get("pano", ""))
+	if pn == "city":
+		var b := _mesh_node(BoxMesh.new(), M.assets.mat("M.bldg"))
+		(b.mesh as BoxMesh).size = Vector3(w * 1.2, h, w * 1.2)
+		b.position.y = h / 2.0
+		g.add_child(b)
+		var band := _mesh_node(BoxMesh.new(), _unshaded([Color(1, 0.2, 0.75), Color(0.2, 0.9, 1), Color(1, 0.85, 0.2)][rng.randi() % 3] * 1.4))
+		(band.mesh as BoxMesh).size = Vector3(w * 1.25, 0.5, w * 1.25)
+		band.position.y = h * rng.randf_range(0.6, 0.95)
+		g.add_child(band)
+		return g
+	if gm == "fungus":
+		var cy := CylinderMesh.new()
+		cy.top_radius = w * 0.22
+		cy.bottom_radius = w * 0.32
+		cy.height = h
+		var stem := _mesh_node(cy, M.assets.mat("M2.fungus"))
+		stem.position.y = h / 2.0
+		stem.rotation.z = rng.randf_range(-0.08, 0.08)
+		g.add_child(stem)
+		var sp := SphereMesh.new()
+		sp.radius = 0.5
+		sp.height = 1.0
+		var cap := _mesh_node(sp, M.assets.mat("M.mushCap"))
+		cap.scale = Vector3(w * 2.2, w * 0.7, w * 2.0)
+		cap.position.y = h
+		g.add_child(cap)
+		return g
+	var mat: Material = rock_mat_for_world()
+	if gm == "lava":
+		mat = M.assets.mat("M.rock2")
+	var main := _mesh_node(spire_mesh(), mat)
+	main.scale = Vector3(w * rng.randf_range(0.9, 1.2), h * 1.12, w * rng.randf_range(0.8, 1.1))
+	main.rotation = Vector3(rng.randf_range(-0.06, 0.06), rng.randf_range(0, TAU), rng.randf_range(-0.06, 0.06))
+	main.position.y = h * 0.44
+	g.add_child(main)
+	# kleinere Nachbarnadeln am Fuß, unregelmäßig verteilt
+	for k in rng.randi_range(1, 3):
+		var sm := _mesh_node(spire_mesh(), mat)
+		var hh := h * rng.randf_range(0.2, 0.45)
+		sm.scale = Vector3(w * 0.5, hh, w * 0.45)
+		sm.rotation = Vector3(rng.randf_range(-0.25, 0.25), rng.randf_range(0, TAU), rng.randf_range(-0.25, 0.25))
+		var a := rng.randf_range(0, TAU)
+		sm.position = Vector3(cos(a) * w * 0.7, hh * 0.4, sin(a) * w * 0.7)
+		g.add_child(sm)
+	if gm == "ice":
+		for k in 4:
+			var ic := _mesh_node(_crystal_mesh(), M.assets.mat("M2.ice"))
+			ic.scale = Vector3(1.2, rng.randf_range(3, 7), 1.2)
+			ic.rotation = Vector3(rng.randf_range(-0.4, 0.4), 0, rng.randf_range(-0.4, 0.4))
+			ic.position = Vector3(rng.randf_range(-w, w) * 0.6, rng.randf_range(0, h * 0.6), rng.randf_range(-w, w) * 0.6)
+			g.add_child(ic)
+	elif gm == "lava":
+		var gl: Node3D = M.assets.glow(Color(1.0, 0.4, 0.08), w * 1.8, 0.45)
+		gl.position.y = 1.5
+		g.add_child(gl)
+	elif pn == "stack":
+		var sp2 := SphereMesh.new()
+		sp2.radius = 0.5
+		sp2.height = 1.0
+		var top := _mesh_node(sp2, M.assets.mat("M.grass") if M.assets.info.has("M.grass") else _unshaded(Color(0.25, 0.55, 0.25)))
+		top.scale = Vector3(w * 1.6, w * 0.4, w * 1.5)
+		top.position.y = h * 0.98
+		g.add_child(top)
+	elif pn == "dune":
+		# Felsenhut: harte Deckplatte auf der Sandsteinnadel
+		var sp3 := SphereMesh.new()
+		sp3.radius = 0.5
+		sp3.height = 1.0
+		var hat := _mesh_node(sp3, M.assets.mat("M.rock2"))
+		hat.scale = Vector3(w * 1.7, w * 0.55, w * 1.5)
+		hat.position.y = h * 0.97
+		g.add_child(hat)
+	return g
+
+
+## Auswüchse auf dem Tunnel-Asteroiden je Welt (Kristalle, Smaragde, Blitzableiter-Spitzen, Glutstellen …)
+func _asteroid_spikes(kind: String, s0: float, ln: float, outer: Callable, crack: Color) -> void:
+	if kind == "":
+		return
+	for k in int(ln / 9.0):
+		var s := s0 + rng.randf_range(15.0, ln - 15.0)
+		var a := rng.randf_range(0, TAU)
+		var p: Vector2 = outer.call(a, s)
+		var dir := p.normalized()
+		var tr: Transform3D = M.frame(s)
+		var up: Vector3 = (tr.basis.x * dir.x + tr.basis.y * dir.y).normalized()
+		var sd2 := up.cross(-tr.basis.z).normalized()
+		var bas := Basis(sd2, up, sd2.cross(up)).orthonormalized()
+		var g := Node3D.new()
+		match kind:
+			"crys", "emer":
+				var cm: Material = M.assets.mat("M2.crysG") if kind == "emer" else M.assets.mat("M2.crysA" if rng.randf() < 0.5 else "M2.crysB")
+				for j in rng.randi_range(2, 5):
+					var c := _mesh_node(_crystal_mesh(), cm)
+					var h := rng.randf_range(5, 16)
+					c.basis = Basis.from_euler(Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0, 6), rng.randf_range(-0.5, 0.5))) * Basis.from_scale(Vector3(rng.randf_range(1.5, 3.0), h, rng.randf_range(1.5, 3.0)))
+					c.position = Vector3(rng.randf_range(-3, 3), h * 0.35, rng.randf_range(-3, 3))
+					g.add_child(c)
+				g.add_child(M.assets.glow(crack, 12.0, 0.35))
+			"rods":
+				var r := _mesh_node(_crystal_mesh(), M.assets.mat("M.rock2"))
+				r.scale = Vector3(1.6, rng.randf_range(10, 22), 1.6)
+				r.position.y = r.scale.y * 0.4
+				g.add_child(r)
+				var gl: Node3D = M.assets.glow(crack, 6.0, 0.7)
+				gl.position.y = r.scale.y * 0.85
+				g.add_child(gl)
+			"void":
+				if rng.randf() < 0.5:
+					var gl2: Node3D = M.assets.glow(crack, rng.randf_range(16, 30), 0.3)
+					g.add_child(gl2)
+			"glow":
+				var gl3: Node3D = M.assets.glow(crack, rng.randf_range(12, 24), 0.45)
+				g.add_child(gl3)
+		g.transform = Transform3D(bas, tr.origin + tr.basis.x * p.x + tr.basis.y * p.y - up * 1.5)
+		_add_static(g, s + 30.0, s - 30.0)
