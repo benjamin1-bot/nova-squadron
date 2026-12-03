@@ -978,8 +978,8 @@ func tunnel_key() -> String:
 		var acc := col(HW.get("rim", 0xffffff))
 		var light := col(HW.get("motes", 0xffe0b0))
 		var fg := col(HW.fog)
-		var c1 := Color(r0.r * 0.62, r0.g * 0.62, r0.b * 0.62)
-		var c2 := Color(r1.r * 0.28, r1.g * 0.28, r1.b * 0.28)
+		var c1 := Color(r0.r * 0.9, r0.g * 0.9, r0.b * 0.9)
+		var c2 := Color(r1.r * 0.42, r1.g * 0.42, r1.b * 0.42)
 		var lab := "HÖHLE"
 		var deco := "rock"
 		if gm == "fungus":
@@ -991,7 +991,7 @@ func tunnel_key() -> String:
 			lab = "MEERESGROTTE"
 			acc = Color.hex(0x40e0ffff)
 			deco = "ice"
-		TUN["welt"] = {"label": lab, "c1": c1.to_rgba32() >> 8, "c2": c2.to_rgba32() >> 8, "c3": acc.to_rgba32() >> 8, "glow": 0.05, "light": light.to_rgba32() >> 8, "deco": deco, "fog": Color(fg.r * 0.35, fg.g * 0.35, fg.b * 0.35).to_rgba32() >> 8}
+		TUN["welt"] = {"label": lab, "c1": c1.to_rgba32() >> 8, "c2": c2.to_rgba32() >> 8, "c3": acc.to_rgba32() >> 8, "glow": 0.12, "light": light.to_rgba32() >> 8, "deco": deco, "fog": Color(fg.r * 0.35, fg.g * 0.35, fg.b * 0.35).to_rgba32() >> 8}
 	return "welt"
 
 func tunnel_mat(key: String) -> ShaderMaterial:
