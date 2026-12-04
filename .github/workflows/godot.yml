@@ -83,6 +83,8 @@ jobs:
           ls -la win
           cd win && zip -q -r ../Prismwing-Windows.zip . && cd ..
           ls -la Prismwing-Windows.zip || true
+          sudo apt-get install -y -qq nsis > /dev/null && (cd installer && makensis -V2 prismwing.nsi) || true
+          ls -la Prismwing-Setup.exe || true
 
       - name: APK sofort veröffentlichen
         uses: softprops/action-gh-release@v2
@@ -94,6 +96,7 @@ jobs:
           files: |
             Prismwing-Godot.apk
             Prismwing-Windows.zip
+            Prismwing-Setup.exe
           fail_on_unmatched_files: false
           make_latest: false
 
@@ -134,6 +137,7 @@ jobs:
           files: |
             Prismwing-Godot.apk
             Prismwing-Windows.zip
+            Prismwing-Setup.exe
             autotest.zip
           fail_on_unmatched_files: false
           make_latest: false
