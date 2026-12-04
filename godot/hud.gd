@@ -77,7 +77,7 @@ func _input(ev: InputEvent) -> void:
 	if G == null or not visible:
 		return
 	if intro_on:
-		if (ev is InputEventScreenTouch or ev is InputEventMouseButton or ev is InputEventKey) and ev.pressed and intro_t > 0.4:
+		if (ev is InputEventScreenTouch or ev is InputEventMouseButton or ev is InputEventKey or ev is InputEventJoypadButton) and ev.pressed and intro_t > 0.4:
 			_end_intro()
 			get_viewport().set_input_as_handled()
 		return
