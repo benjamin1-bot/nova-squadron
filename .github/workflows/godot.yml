@@ -75,6 +75,15 @@ jobs:
           ./godot-bin --headless --path godot --export-debug "Android" ../Prismwing-Godot.apk 2>&1 | tail -40
           ls -la Prismwing-Godot.apk
 
+      - name: Windows-Version exportieren
+        run: |
+          mkdir -p win
+          ./godot-bin --headless --path godot --export-release "Windows" ../win/Prismwing.exe 2>&1 | tail -20 || true
+          printf "PRISMWING fuer Windows\r\n\r\nPrismwing.exe starten.\r\nPlayStation-Controller (DualShock 4 / DualSense) per USB oder Bluetooth verbinden.\r\n\r\nController: Linker Stick/Steuerkreuz fliegen, Rechter Stick zielen,\r\nKreuz Raketen, Kreis/L1/R1 Rolle, Quadrat Overdrive, Dreieck Nova-Bombe, Options Pause.\r\nTastatur: WASD/Pfeile fliegen, Leertaste Raketen, Shift Rolle, E Overdrive, Q Bombe, Esc Pause.\r\n" > win/LIESMICH.txt
+          ls -la win
+          cd win && zip -q -r ../Prismwing-Windows.zip . && cd ..
+          ls -la Prismwing-Windows.zip || true
+
       - name: APK sofort veröffentlichen
         uses: softprops/action-gh-release@v2
         with:
@@ -82,7 +91,10 @@ jobs:
           name: Prismwing Godot – Testbuild ${{ github.run_number }}
           body: |
             Godot-4-Version von Prismwing (in Arbeit). APK unten antippen zum Installieren.
-          files: Prismwing-Godot.apk
+          files: |
+            Prismwing-Godot.apk
+            Prismwing-Windows.zip
+          fail_on_unmatched_files: false
           make_latest: false
 
       - name: Testpilot (Screenshots + Protokoll)
@@ -121,6 +133,7 @@ jobs:
             Godot-4-Version von Prismwing (in Arbeit). APK unten antippen zum Installieren.
           files: |
             Prismwing-Godot.apk
+            Prismwing-Windows.zip
             autotest.zip
           fail_on_unmatched_files: false
           make_latest: false

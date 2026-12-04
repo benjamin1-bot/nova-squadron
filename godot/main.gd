@@ -531,6 +531,9 @@ func _ready() -> void:
 	add_child(audio)
 	audio.music_on = sv.get("music", true)
 	audio.sfx_on = sv.get("sound", true)
+	var pad = load("res://pad.gd").new()
+	pad.setup(self)
+	add_child(pad)
 	menu = load("res://menu.gd").new()
 	add_child(menu)
 	menu.setup(self)
@@ -1050,9 +1053,12 @@ func _find_ship_parts(n: Node) -> void:
 			if nm == "M.flameC":
 				ship_flames.append(mi)
 			elif nm == "M.shield":
-				var shm: StandardMaterial3D = assets.build(assets.info["M.shield"], false)
-				shm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-				mi.set_surface_override_material(0, shm)
+				var shm := ShaderMaterial.new()
+				shm.shader = load("res://shield.gdshader")
+				for si in mi.mesh.get_surface_count():
+					mi.set_surface_override_material(si, shm)
+				mi.material_overlay = null
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				ship_shield = mi
 				mi.visible = false
 
@@ -1291,6 +1297,10 @@ func _input_vec() -> Vector2:
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): v.x += 1
 	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): v.y += 1
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): v.y -= 1
+	if Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_LEFT): v.x -= 1
+	if Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_RIGHT): v.x += 1
+	if Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_UP): v.y += 1
+	if Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_DOWN): v.y -= 1
 	var jx := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
 	var jy := Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)
 	if absf(jx) > 0.22: v.x += jx
@@ -1432,9 +1442,9 @@ func _ship_fx(dt: float) -> void:
 		var op := maxf(shield_fx * 0.45 + (0.12 if game.roll_t > 0.0 else 0.0), (0.05 if bub < 2.0 and sin(_fx_t * 20.0) < 0.0 else 0.14 + 0.05 * sin(_fx_t * 6.0)) if bub > 0.0 else 0.0)
 		ship_shield.visible = op > 0.01
 		if ship_shield.visible:
-			var sm := ship_shield.get_surface_override_material(0) as StandardMaterial3D
+			var sm := ship_shield.get_surface_override_material(0) as ShaderMaterial
 			if sm != null:
-				sm.albedo_color.a = op
+				sm.set_shader_parameter("op", op)
 	for g in eng_glows:
 		for c in (g as Node).get_children():
 			(c as Node3D).scale = Vector3.ONE * ((2.4 if boost else 1.7) + randf() * 0.4)
