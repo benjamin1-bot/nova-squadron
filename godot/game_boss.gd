@@ -1028,7 +1028,7 @@ func _specials(b: Dictionary, dt: float, ab: Array) -> void:
 				spawn_boss_beam("rot", a)
 				spawn_boss_beam("rot", a + PI / 2)
 			else:
-				spawn_boss_beam("", 0.0)
+				spawn_boss_beam("track" if rng.randf() < 0.55 else "", 0.0)
 	if ab.has("decoys"):
 		b.dcT = b.get("dcT", 7.0) - dt
 		if not b.get("decoy", false) and b.dcT <= 0:
@@ -1111,6 +1111,28 @@ func _update_arms(b: Dictionary, dt: float) -> void:
 
 func spawn_boss_beam(md: String, a0: float) -> void:
 	var bb := {"t": 0.0, "warn": 1.6, "dur": 3.2, "mode": md if md != "" else pick(["slideV", "slideH", "rot"]), "a0": 0.0, "d0": 0.0, "sp": pick([-1.0, 1.0]) * rand(0.8, 1.2)}
+	if md == "track":
+		# ARC-Stil: dicke pink-rote Doppelstrahlen vom Boss, die dem Spieler langsam nachgeführt werden
+		bb.warn = 1.3
+		bb.dur = 3.6
+		bb.T = Vector2(M.ship_x, M.ship_y)
+		for k2 in 2:
+			var ob := MeshInstance3D.new()
+			ob.mesh = shapes.cyl
+			ob.material_override = glow_line_mat(Color(1.0, 0.18, 0.4))
+			var ib := MeshInstance3D.new()
+			ib.mesh = shapes.cyl
+			var imb := glow_line_mat(Color(1.0, 0.75, 0.85))
+			imb.albedo_color.a = 1.0
+			ib.material_override = imb
+			M.add_child(ob)
+			M.add_child(ib)
+			bb["o%d" % k2] = ob
+			bb["i%d" % k2] = ib
+		bbeams.append(bb)
+		toast("DOPPELSTRAHL – IN BEWEGUNG BLEIBEN!", Color(1.0, 0.35, 0.55))
+		M.audio.sfx("charge", -4.0, 0.0)
+		return
 	if bb.mode == "slideV":
 		bb.d0 = (-1.0 if rng.randf() < 0.5 else 1.0) * BY * 0.9
 	elif bb.mode == "slideH":
@@ -1120,7 +1142,7 @@ func spawn_boss_beam(md: String, a0: float) -> void:
 		bb.a0 = a0 if md == "rot" else rand(0, PI)
 	var o := MeshInstance3D.new()
 	o.mesh = shapes.cyl
-	o.material_override = glow_line_mat(Color(1.0, 0.16, 0.82))
+	o.material_override = glow_line_mat(Color(1.0, 0.18, 0.5))
 	var i := MeshInstance3D.new()
 	i.mesh = shapes.cyl
 	var im := glow_line_mat(Color(1.0, 0.88, 1.0))
@@ -1151,6 +1173,14 @@ func _update_boss_beams(dt: float) -> void:
 	for i in range(bbeams.size() - 1, -1, -1):
 		var bb: Dictionary = bbeams[i]
 		bb.t += dt
+		if bb.mode == "track":
+			_update_track_beam(bb, dt)
+			if bb.t > bb.warn + bb.dur or boss == null or boss.state != "fight":
+				for k2 in 2:
+					bb["o%d" % k2].queue_free()
+					bb["i%d" % k2].queue_free()
+				bbeams.remove_at(i)
+			continue
 		var act: bool = bb.t > bb.warn
 		var k: float = (bb.t - bb.warn) / bb.dur if act else 0.0
 		var a: float = bb.a0
@@ -1184,7 +1214,7 @@ func _update_boss_beams(dt: float) -> void:
 		if act:
 			bb.o.visible = true
 			bb.i.visible = true
-			beam_between(bb.o, p1, p2, 0.8 + 0.15 * sin(time * 30))
+			beam_between(bb.o, p1, p2, 1.05 + 0.18 * sin(time * 30))
 			beam_between(bb.i, p1, p2, 0.25)
 			if state == "play" and absf(M.ship_x * nx + M.ship_y * ny - d) < 1.5 and bb_hit_t <= 0:
 				bb_hit_t = 0.6
@@ -1201,6 +1231,35 @@ func _update_boss_beams(dt: float) -> void:
 					e.alive = false
 			bbeams.remove_at(i)
 	bb_hit_t = maxf(0, bb_hit_t - dt)
+
+func _update_track_beam(bb: Dictionary, dt: float) -> void:
+	var act: bool = bb.t > bb.warn
+	# Ziel folgt dem Schiff langsam (während der Warnphase etwas schneller)
+	var tg := Vector2(M.ship_x, M.ship_y)
+	var T: Vector2 = bb.T
+	T = T.move_toward(tg, (9.0 if not act else 5.5) * dt)
+	bb.T = T
+	var bp: Vector3 = boss.p if boss != null else Vector3(0, 4, -60)
+	for k2 in 2:
+		var side := -1.0 if k2 == 0 else 1.0
+		var a := bp + Vector3(side * 3.0, 0.0, 2.0)
+		var hitp := Vector3(T.x + side * 1.6, T.y, 0.0)
+		var b := a + (hitp - a) * 1.4
+		var o: MeshInstance3D = bb["o%d" % k2]
+		var ib: MeshInstance3D = bb["i%d" % k2]
+		if act:
+			o.visible = true
+			ib.visible = true
+			beam_between(o, a, b, 1.25 + 0.2 * sin(time * 34.0 + k2))
+			beam_between(ib, a, b, 0.4)
+			if state == "play" and bb_hit_t <= 0 and seg_dist(a, b, Vector3(M.ship_x, M.ship_y, 0)) < 1.7:
+				bb_hit_t = 0.55
+				damage_player(22)
+		else:
+			# Vorwarnung: dünner, flackernder Zielstrahl
+			o.visible = false
+			ib.visible = sin(bb.t * 28.0) > -0.2
+			beam_between(ib, a, b, 0.07)
 
 func update_boss(dt: float) -> void:
 	_update_boss_beams(dt)

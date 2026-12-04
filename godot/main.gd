@@ -478,6 +478,12 @@ func _ready() -> void:
 			set_meta("quick", true)
 		elif a == "--menushot":
 			set_meta("menushot", true)
+		elif a == "--hangarshot":
+			set_meta("menushot", true)
+			set_meta("hangarshot", true)
+		elif a == "--uishot":
+			set_meta("quick", true)
+			set_meta("uishot", true)
 		elif a == "--tunnelshot":
 			set_meta("quick", true)
 			set_meta("tshot", true)
@@ -546,6 +552,11 @@ func _ready() -> void:
 	if menu_mode:
 		hud_layer.visible = false
 		menu.show_main()
+		if Engine.has_meta("open_hangar") or has_meta("hangarshot"):
+			if not Engine.has_meta("open_hangar"):
+				Engine.set_meta("open_hangar", true)
+			Engine.remove_meta("open_hangar")
+			menu.show_hangar()
 		audio.play_music("menu")
 	else:
 		audio.play_music("play")
@@ -566,6 +577,8 @@ func _ready() -> void:
 		await get_tree().process_frame
 	await _warmup()
 	_hide_loader()
+	if not menu_mode and game != null and game.hud2 != null:
+		game.hud2.intro()
 
 # ======================= Bahn =======================
 func _extend_rail(to_s: float) -> void:
@@ -1826,6 +1839,8 @@ func _update_tunnels() -> void:
 		if not t.told and s > t.s0 - 60.0:
 			t.told = true
 			show_msg(W.tname, 2.0)
+			if game != null and game.hud2 != null:
+				game.hud2.radio("KOMMANDO", ["Höhle voraus – Scheinwerfer an!", "Enger Durchgang. Ruhig bleiben.", "Tunnel! Achte auf die Wände.", "Wir verlieren gleich den Funkkontakt … viel Glück."][randi() % 4])
 		if s > t.s1 + 80.0:
 			for n in t.nodes:
 				n.queue_free()
@@ -2612,6 +2627,26 @@ func _autotest_step(dt: float) -> void:
 		if s > float(tt.s0) + 25.0 and not tt.has("tin"):
 			tt["tin"] = true
 			await _screenshot("fels_innen")
+			get_tree().quit()
+		return
+	if has_meta("uishot"):
+		if t_game > 4.0 and not has_meta("q_done"):
+			set_meta("q_done", true)
+			game.mult = 3
+			game.mult_t = 2.5
+			dmg_fx = 0.8
+			game.hud2.radio("KOMMANDO", "Weggabelung voraus – such dir deinen Weg aus!")
+			game.hud2.radio_t = 2.0
+			await _screenshot("hud")
+			dmg_fx = 0.0
+			menu.show_results(2, [["PUNKTE", 12450], ["ABSCHÜSSE", 38], ["TREFFERQUOTE", "47 %"], ["SCHADEN", 64], ["KRISTALLE", "+18"]])
+			await get_tree().create_timer(0.6).timeout
+			await _screenshot("ergebnis")
+			menu.root.get_node("resov").queue_free()
+			game.hud2.intro_on = true
+			game.hud2.intro_t = 1.0
+			await get_tree().process_frame
+			await _screenshot("intro")
 			get_tree().quit()
 		return
 	if has_meta("quick"):

@@ -200,68 +200,174 @@ func show_main() -> void:
 	root.add_child(db)
 
 # ---------- Hangar ----------
+var hangar_tab := "SCHIFFE"
+var hangar_pick := ""
+
+## Hangar im ARC-Stil: Reiter oben, links Karten, rechts Detailansicht mit Werten und großem Knopf
 func show_hangar() -> void:
-	var v := _frame("HANGAR", 960, 700)
+	var v := _frame("HANGAR", 1100, 660)
 	var s: Dictionary = M.get_save()
 	var cr := int(s.get("cr", 0))
-	v.add_child(lab("◆ %d KRISTALLE  –  Kristalle gibt es für Bosse, große Gegner und komplette Würfelreihen" % cr, 18, Color(1.0, 0.85, 0.4)))
-	# Schiffswahl
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	v.add_child(top)
+	for tb in ["SCHIFFE", "WAFFEN", "MODS", "SKINS"]:
+		var on: bool = tb == hangar_tab
+		var tname: String = tb
+		top.add_child(_sbtn(tb, func():
+			hangar_tab = tname
+			hangar_pick = ""
+			show_hangar(), Color(0.12, 0.3, 0.42, 0.95) if on else Color(0.03, 0.08, 0.14, 0.8), Color(0.5, 0.95, 1.0, 0.95) if on else Color(0.3, 0.6, 0.75, 0.5), Color.WHITE if on else Color(0.7, 0.85, 0.95), 150, 44, 17, Color(0, 0, 0, 0), 8))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(sp)
+	var crl := lab("◆ %d" % cr, 24, Color(1.0, 0.85, 0.35))
+	crl.custom_minimum_size = Vector2(220, 44)
+	crl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	top.add_child(crl)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 18)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(body)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.custom_minimum_size = Vector2(560, 380)
+	body.add_child(grid)
+	var det := Panel.new()
+	det.add_theme_stylebox_override("panel", _style(Color(0.02, 0.06, 0.12, 0.85), Color(0.35, 0.85, 1.0, 0.5), 12))
+	det.custom_minimum_size = Vector2(460, 420)
+	body.add_child(det)
+	var dv := VBoxContainer.new()
+	dv.position = Vector2(18, 14)
+	dv.size = Vector2(424, 392)
+	dv.add_theme_constant_override("separation", 10)
+	det.add_child(dv)
+	match hangar_tab:
+		"SCHIFFE":
+			_hangar_ships(grid, dv, s, cr)
+		"WAFFEN":
+			_hangar_upg(grid, dv, s, cr, ["gun", "mis", "nuke"])
+		"MODS":
+			_hangar_upg(grid, dv, s, cr, ["armor", "regen", "roll"])
+		_:
+			for i in 6:
+				var c := _card("SKIN %d" % (i + 1), "🔒 BALD", Color(0.4, 0.45, 0.5), false, func(): pass)
+				c.disabled = true
+				grid.add_child(c)
+			dv.add_child(lab("SKINS", 28, Color(0.55, 0.95, 1.0)))
+			dv.add_child(lab("Lackierungen für deine Schiffe kommen bald.", 17, Color(0.7, 0.8, 0.9)))
+	var bk := HBoxContainer.new()
+	bk.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(bk)
+	bk.add_child(btn("ZURÜCK", show_main, 260, 50, 20))
+
+func _card(name: String, sub: String, acc: Color, sel: bool, f: Callable) -> Button:
+	var b := _sbtn("%s\n%s" % [name, sub], f, Color(acc.r * 0.22, acc.g * 0.22, acc.b * 0.22, 0.85), acc if sel else Color(acc.r, acc.g, acc.b, 0.4), Color.WHITE, 178, 116, 16, Color(acc.r, acc.g, acc.b, 0.35) if sel else Color(0, 0, 0, 0), 10)
+	return b
+
+func _statbar(dv: VBoxContainer, name: String, k: float, col: Color) -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	var l := lab(name, 15, Color(0.8, 0.9, 1.0))
+	l.custom_minimum_size = Vector2(130, 24)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	h.add_child(l)
+	var bg := ColorRect.new()
+	bg.color = Color(0.1, 0.14, 0.2)
+	bg.custom_minimum_size = Vector2(250, 12)
+	bg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(bg)
+	var fg := ColorRect.new()
+	fg.color = col
+	fg.size = Vector2(250 * clampf(k, 0.0, 1.0), 12)
+	bg.add_child(fg)
+	dv.add_child(h)
+
+func _hangar_ships(grid: GridContainer, dv: VBoxContainer, s: Dictionary, cr: int) -> void:
 	var shipsel := str(s.get("shipsel", "prism"))
 	var owned: Array = s.get("ships", ["prism"])
-	var sr := HBoxContainer.new()
-	sr.alignment = BoxContainer.ALIGNMENT_CENTER
-	sr.add_theme_constant_override("separation", 12)
-	v.add_child(sr)
-	for sd in M.game.SHIPS if M.game != null else []:
+	var ships: Array = M.game.SHIPS if M.game != null else []
+	if hangar_pick == "":
+		hangar_pick = shipsel
+	var pick_def: Dictionary = {}
+	for sd in ships:
 		var sid: String = sd.id
 		var has := owned.has(sid)
-		var label := "%s\n%s\n%s" % [sd.n, sd.d, ("◉ GEWÄHLT" if sid == shipsel else ("WÄHLEN" if has else "◆ %d KAUFEN" % int(sd.cost)))]
-		var acc: Color = sd.acc
-		var b := _sbtn(label, func():
-			var s3: Dictionary = M.get_save()
-			var ow: Array = s3.get("ships", ["prism"])
-			if not ow.has(sid):
-				if int(s3.get("cr", 0)) < int(sd.cost):
-					return
-				M.put_save("cr", int(s3.get("cr", 0)) - int(sd.cost))
-				ow.append(sid)
-				M.put_save("ships", ow)
-			M.put_save("shipsel", sid)
-			show_hangar(), Color(acc.r * 0.25, acc.g * 0.25, acc.b * 0.25, 0.7), acc if sid == shipsel else Color(acc.r, acc.g, acc.b, 0.45), Color(1, 1, 1), 270, 92, 15, Color(0, 0, 0, 0), 12)
-		sr.add_child(b)
-	v.add_child(lab("Das gewählte Schiff gilt ab dem nächsten Start.", 13, Color(0.6, 0.75, 0.85)))
-	var g := GridContainer.new()
-	g.columns = 2
-	g.add_theme_constant_override("h_separation", 16)
-	g.add_theme_constant_override("v_separation", 10)
-	v.add_child(g)
-	var up: Dictionary = s.get("up", {})
-	for u in UPG:
-		var lv := int(up.get(u.k, 0))
-		var row := HBoxContainer.new()
-		row.custom_minimum_size = Vector2(420, 80)
-		var info := Label.new()
-		info.text = "%s  %s\n%s" % [u.n, "●".repeat(lv) + "○".repeat(4 - lv), u.d]
-		info.add_theme_font_size_override("font_size", 17)
-		info.custom_minimum_size = Vector2(270, 70)
-		row.add_child(info)
-		var cost: int = UPCOST[lv] if lv < 4 else 0
-		var key: String = u.k
-		var buy := func():
-			var s2: Dictionary = M.get_save()
-			var up2: Dictionary = s2.get("up", {})
-			var l2 := int(up2.get(key, 0))
-			if l2 >= 4 or int(s2.get("cr", 0)) < UPCOST[l2]:
+		var sub := "◉ AKTIV" if sid == shipsel else ("BESITZT" if has else "◆ %d" % int(sd.cost))
+		if sid == hangar_pick:
+			pick_def = sd
+		grid.add_child(_card(str(sd.n), sub, sd.acc, sid == hangar_pick, func():
+			hangar_pick = sid
+			show_hangar()))
+	if pick_def.is_empty():
+		return
+	var pid: String = pick_def.id
+	dv.add_child(lab(str(pick_def.n), 30, pick_def.acc.lightened(0.3)))
+	dv.add_child(lab(str(pick_def.d), 15, Color(0.75, 0.85, 0.95)))
+	_statbar(dv, "POWER", float(pick_def.fire) / 1.4, Color(1.0, 0.45, 0.2))
+	_statbar(dv, "PANZERUNG", float(pick_def.hull) / 1.5, Color(0.4, 0.9, 1.0))
+	_statbar(dv, "TEMPO", float(pick_def.spd) / 1.4, Color(0.5, 1.0, 0.5))
+	var has2 := owned.has(pid)
+	var txt := "AUSGERÜSTET" if pid == shipsel else ("AUSRÜSTEN" if has2 else "KAUFEN  ◆ %d" % int(pick_def.cost))
+	var cost := int(pick_def.cost)
+	var big := _sbtn(txt, func():
+		var s3: Dictionary = M.get_save()
+		var ow: Array = s3.get("ships", ["prism"])
+		if not ow.has(pid):
+			if int(s3.get("cr", 0)) < cost:
 				return
-			M.put_save("cr", int(s2.get("cr", 0)) - UPCOST[l2])
-			up2[key] = l2 + 1
-			M.put_save("up", up2)
-			show_hangar()
-		var b := btn("MAX" if lv >= 4 else "◆ %d" % cost, buy, 140, 58, 20)
-		b.disabled = lv >= 4 or cr < cost
-		row.add_child(b)
-		g.add_child(row)
-	_back(v)
+			M.put_save("cr", int(s3.get("cr", 0)) - cost)
+			ow.append(pid)
+			M.put_save("ships", ow)
+		M.put_save("shipsel", pid)
+		show_hangar(), Color(0.1, 0.4, 0.12, 0.95), Color(0.5, 1.0, 0.5, 0.9), Color.WHITE, 420, 70, 26, Color(0.3, 1.0, 0.4, 0.3), 12)
+	big.disabled = pid == shipsel or (not has2 and cr < cost)
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	dv.add_child(gap)
+	dv.add_child(big)
+	dv.add_child(lab("Gilt ab dem nächsten Start.", 12, Color(0.6, 0.72, 0.82)))
+
+func _hangar_upg(grid: GridContainer, dv: VBoxContainer, s: Dictionary, cr: int, keys: Array) -> void:
+	var up: Dictionary = s.get("up", {})
+	if hangar_pick == "" or not keys.has(hangar_pick):
+		hangar_pick = keys[0]
+	var pu: Dictionary = {}
+	for u in UPG:
+		if not keys.has(u.k):
+			continue
+		var key: String = u.k
+		var lv := int(up.get(key, 0))
+		if key == hangar_pick:
+			pu = u
+		grid.add_child(_card(str(u.n), "●".repeat(lv) + "○".repeat(4 - lv), Color(1.0, 0.65, 0.25) if hangar_tab == "WAFFEN" else Color(0.55, 0.75, 1.0), key == hangar_pick, func():
+			hangar_pick = key
+			show_hangar()))
+	if pu.is_empty():
+		return
+	var pk: String = pu.k
+	var lv2 := int(up.get(pk, 0))
+	dv.add_child(lab(str(pu.n), 30, Color(1.0, 0.85, 0.45)))
+	dv.add_child(lab(str(pu.d), 16, Color(0.75, 0.85, 0.95)))
+	_statbar(dv, "STUFE %d/4" % lv2, lv2 / 4.0, Color(1.0, 0.7, 0.25))
+	var cost: int = UPCOST[lv2] if lv2 < 4 else 0
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	dv.add_child(gap)
+	var big := _sbtn("MAXIMAL" if lv2 >= 4 else "UPGRADE  ◆ %d" % cost, func():
+		var s2: Dictionary = M.get_save()
+		var up2: Dictionary = s2.get("up", {})
+		var l2 := int(up2.get(pk, 0))
+		if l2 >= 4 or int(s2.get("cr", 0)) < UPCOST[l2]:
+			return
+		M.put_save("cr", int(s2.get("cr", 0)) - UPCOST[l2])
+		up2[pk] = l2 + 1
+		M.put_save("up", up2)
+		show_hangar(), Color(0.1, 0.4, 0.12, 0.95), Color(0.5, 1.0, 0.5, 0.9), Color.WHITE, 420, 70, 26, Color(0.3, 1.0, 0.4, 0.3), 12)
+	big.disabled = lv2 >= 4 or cr < cost
+	dv.add_child(big)
 
 # ---------- Weltauswahl ----------
 func show_worlds() -> void:
@@ -491,39 +597,64 @@ func show_over_list() -> void:
 	l.size = Vector2(vs.x * 0.36, 420 * K)
 	root.add_child(l)
 
-## kleine, halbdurchsichtige Sektor-Auswertung oben (wie #resov)
+## Ergebnis-Bildschirm nach einer Welt (ARC-Stil): bis 4 Sterne, Punkte, Kristalle, NOCHMAL / HANGAR.
+## Der Sprung zur nächsten Welt läuft weiter, wenn nichts gedrückt wird.
 func show_results(medal: int, rows: Array) -> void:
 	var vs := _vs()
 	var K := vs.y / 585.0
+	var old := root.get_node_or_null("resov")
+	if old:
+		old.free()
 	var p := Panel.new()
 	p.name = "resov"
-	p.add_theme_stylebox_override("panel", _style(Color(0.016, 0.04, 0.094, 0.45), Color(0.37, 0.89, 1.0, 0.4), 16))
-	var w := 300 * K * 0.85
-	p.position = Vector2(vs.x / 2.0 - w / 2.0, vs.y * 0.18)
-	p.size = Vector2(w, (60 + rows.size() * 18) * K)
-	p.modulate.a = 0.85
+	p.add_theme_stylebox_override("panel", _style(Color(0.016, 0.04, 0.094, 0.82), Color(0.37, 0.89, 1.0, 0.6), 14))
+	var w := 380.0 * K
+	var hgt := (176.0 + rows.size() * 20.0) * K
+	p.position = Vector2(vs.x / 2.0 - w / 2.0, vs.y * 0.12)
+	p.size = Vector2(w, hgt)
 	root.add_child(p)
 	visible = true
-	var cols := [Color(0.6, 0.6, 0.6), Color(0.82, 0.54, 0.29), Color(0.85, 0.9, 0.95), Color(1.0, 0.82, 0.29)]
-	var tl := lab("SEKTOR GESICHERT", int(13 * K), Color(0.5, 0.91, 1.0))
-	tl.position = Vector2(0, 6 * K)
-	tl.size = Vector2(w, 20 * K)
+	var nst := 0
+	if M.game != null and M.game.hud2 != null:
+		nst = M.game.hud2.live_stars()
+	nst = maxi(nst, clampi(medal, 0, 4))
+	var tl := lab("SEKTOR GESICHERT", int(15 * K), Color(0.5, 0.91, 1.0))
+	tl.position = Vector2(0, 8 * K)
+	tl.size = Vector2(w, 22 * K)
 	p.add_child(tl)
-	var md := lab(["—", "● BRONZE", "● SILBER", "● GOLD"][medal], int(20 * K), cols[medal])
-	md.position = Vector2(0, 24 * K)
-	md.size = Vector2(w, 26 * K)
-	p.add_child(md)
+	var wn := lab(str(M.W.name), int(10 * K), Color(0.75, 0.85, 0.95, 0.8))
+	wn.position = Vector2(0, 28 * K)
+	wn.size = Vector2(w, 16 * K)
+	p.add_child(wn)
+	var sl := lab("★".repeat(nst) + "☆".repeat(4 - nst), int(34 * K), Color(1.0, 0.82, 0.25))
+	sl.position = Vector2(0, 44 * K)
+	sl.size = Vector2(w, 44 * K)
+	p.add_child(sl)
+	sl.scale = Vector2(0.3, 0.3)
+	sl.pivot_offset = Vector2(w / 2.0, 22 * K)
+	create_tween().tween_property(sl, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	for i in rows.size():
-		var a := lab(str(rows[i][0]), int(11 * K), Color(0.85, 0.94, 1.0))
+		var y := (96 + i * 20) * K
+		var a := lab(str(rows[i][0]), int(12 * K), Color(0.85, 0.94, 1.0))
 		a.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		a.position = Vector2(14 * K, (54 + i * 18) * K)
-		a.size = Vector2(w * 0.6, 18 * K)
+		a.position = Vector2(22 * K, y)
+		a.size = Vector2(w * 0.6, 20 * K)
 		p.add_child(a)
-		var b := lab(str(rows[i][1]), int(11 * K), Color.WHITE)
+		var b := lab(str(rows[i][1]), int(12 * K), Color.WHITE if i > 0 else Color(1.0, 0.85, 0.35))
 		b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		b.position = Vector2(w * 0.4 - 14 * K, (54 + i * 18) * K)
-		b.size = Vector2(w * 0.6, 18 * K)
+		b.position = Vector2(w * 0.4 - 22 * K, y)
+		b.size = Vector2(w * 0.6, 20 * K)
 		p.add_child(b)
-	get_tree().create_timer(3.2).timeout.connect(func():
-		if is_instance_valid(p):
-			p.queue_free())
+	var by := hgt - 58 * K
+	var b1 := _sbtn("NOCHMAL", func(): M.start_game(M.widx), Color(0.04, 0.12, 0.2, 0.8), Color(0.37, 0.89, 1.0, 0.7), Color(0.75, 0.95, 1.0), 150 * K, 40 * K, int(14 * K), Color(0, 0, 0, 0), 10)
+	b1.position = Vector2(w / 2.0 - 160 * K, by)
+	p.add_child(b1)
+	var b2 := _sbtn("HANGAR", func():
+		Engine.set_meta("open_hangar", true)
+		M.to_menu(), Color(0.2, 0.12, 0.02, 0.8), Color(1.0, 0.75, 0.3, 0.8), Color(1.0, 0.85, 0.4), 150 * K, 40 * K, int(14 * K), Color(0, 0, 0, 0), 10)
+	b2.position = Vector2(w / 2.0 + 10 * K, by)
+	p.add_child(b2)
+	var hint := lab("Sprung zur nächsten Welt läuft …", int(9 * K), Color(0.6, 0.75, 0.85, 0.8))
+	hint.position = Vector2(0, hgt - 16 * K)
+	hint.size = Vector2(w, 14 * K)
+	p.add_child(hint)
