@@ -76,6 +76,13 @@ func _process(_dt: float) -> void:
 func _input(ev: InputEvent) -> void:
 	if G == null or not visible:
 		return
+	if intro_on:
+		if (ev is InputEventScreenTouch or ev is InputEventMouseButton or ev is InputEventKey) and ev.pressed and intro_t > 0.4:
+			_end_intro()
+			get_viewport().set_input_as_handled()
+		return
+	if get_tree().paused:
+		return
 	if ev is InputEventScreenTouch or (ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT):
 		var pos: Vector2 = ev.position
 		var idx: int = ev.index if ev is InputEventScreenTouch else 0
@@ -145,6 +152,81 @@ func _text(t: String, pos: Vector2, size: int, col: Color, align := HORIZONTAL_A
 
 var nuke_fx := 0.0
 var nova_fx := 0.0
+var _last_mult := 1
+var combo_t := 0.0
+
+## Sterne live: erfüllte Weltaufgaben + 4. Stern für saubere Treffer und wenig Schaden
+func live_stars() -> int:
+	var n := 0
+	if G.has_method("challenges"):
+		var chd = G.get("ch")
+		if chd is Dictionary:
+			for c in G.challenges():
+				if int(chd.get(c.id, 0)) >= int(c.goal):
+					n += 1
+	var st = G.get("st")
+	if st is Dictionary and int(st.get("shots", 0)) > 20:
+		var acc := float(st.get("hits", 0)) / maxf(1.0, float(st.shots))
+		if acc >= 0.35 and float(st.get("dmg", 0)) < 160.0:
+			n += 1
+	return mini(4, n)
+
+# ---------------- Funkspruch (Textbox unten, Schreibmaschinen-Effekt) ----------------
+var radio_txt := ""
+var radio_who := ""
+var radio_t := 0.0
+func radio(who: String, txt: String) -> void:
+	radio_who = who
+	radio_txt = txt
+	radio_t = 0.0
+
+func _draw_radio(s: Vector2) -> void:
+	if radio_txt == "":
+		return
+	radio_t += get_process_delta_time()
+	var life := 2.2 + radio_txt.length() * 0.045
+	if radio_t > life:
+		radio_txt = ""
+		return
+	var a := clampf(radio_t / 0.2, 0.0, 1.0) * clampf((life - radio_t) / 0.4, 0.0, 1.0)
+	var bw := minf(s.x * 0.46, 560.0 * K)
+	var bh := 40.0 * K
+	var r := Rect2(s.x * 0.36 - bw / 2.0, s.y - bh - 16.0 * K, bw, bh)
+	draw_rect(r, Color(0.02, 0.08, 0.12, 0.72 * a))
+	draw_rect(r, Color(0.37, 0.89, 1.0, 0.6 * a), false, 1.5)
+	draw_rect(Rect2(r.position, Vector2(4.0 * K, bh)), Color(0.37, 0.89, 1.0, 0.85 * a))
+	_text("◉ " + radio_who, r.position + Vector2(12.0 * K, 14.0 * K), int(9 * K), Color(0.45, 0.95, 1.0, a), HORIZONTAL_ALIGNMENT_LEFT, -1, false)
+	var nch := mini(radio_txt.length(), int(radio_t * 45.0))
+	_text(radio_txt.substr(0, nch), r.position + Vector2(12.0 * K, 31.0 * K), int(12 * K), Color(1, 1, 1, a), HORIZONTAL_ALIGNMENT_LEFT, -1, false)
+
+# ---------------- Level-Intro: Kinobalken, Weltname, „Tippen zum Starten“ ----------------
+var intro_on := false
+var intro_t := 0.0
+func intro() -> void:
+	intro_on = true
+	intro_t = 0.0
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().paused = true
+
+func _end_intro() -> void:
+	intro_on = false
+	get_tree().paused = false
+	radio("KOMMANDO", "Sektor erreicht. Viel Glück da draußen, Pilot!")
+
+func _draw_intro(s: Vector2) -> void:
+	intro_t += get_process_delta_time()
+	var k := clampf(intro_t / 0.5, 0.0, 1.0)
+	var bh := s.y * 0.14 * k
+	draw_rect(Rect2(0, 0, s.x, bh), Color(0, 0, 0, 0.95))
+	draw_rect(Rect2(0, s.y - bh, s.x, bh), Color(0, 0, 0, 0.95))
+	draw_rect(Rect2(0, s.y * 0.38, s.x, s.y * 0.2), Color(0, 0, 0, 0.35 * k))
+	var nm := str(M.W.name)
+	_text(nm, Vector2(0, s.y * 0.48), int(30 * K), Color(1, 1, 1, k), HORIZONTAL_ALIGNMENT_CENTER, s.x)
+	_text("SEKTOR %d" % (int(M.widx) + 1), Vector2(0, s.y * 0.41), int(11 * K), Color(0.5, 0.92, 1.0, k), HORIZONTAL_ALIGNMENT_CENTER, s.x, false)
+	var bl := 0.45 + 0.55 * absf(sin(intro_t * 3.0))
+	_text("TIPPEN ZUM STARTEN", Vector2(0, s.y * 0.55), int(13 * K), Color(1.0, 0.85, 0.35, bl * k), HORIZONTAL_ALIGNMENT_CENTER, s.x)
+	if intro_t > 12.0:
+		_end_intro()
 func _vignette(s: Vector2, col: Color, a: float, depth: float) -> void:
 	# Rand-Glühen wie box-shadow inset
 	var n := 10
@@ -162,7 +244,14 @@ func _draw() -> void:
 		return
 	var s := _vs()
 	if M.dmg_fx > 0.0:
-		_vignette(s, Color(1.0, 0.08, 0.2), M.dmg_fx * 0.85, 140.0 * K)
+		_vignette(s, Color(1.0, 0.08, 0.12), M.dmg_fx * 0.95, 150.0 * K)
+		# harter roter Rand-Blitz
+		var ea: float = clampf(M.dmg_fx, 0.0, 1.0) * 0.75
+		var ew := 7.0 * K
+		draw_rect(Rect2(0, 0, s.x, ew), Color(1.0, 0.1, 0.1, ea))
+		draw_rect(Rect2(0, s.y - ew, s.x, ew), Color(1.0, 0.1, 0.1, ea))
+		draw_rect(Rect2(0, 0, ew, s.y), Color(1.0, 0.1, 0.1, ea))
+		draw_rect(Rect2(s.x - ew, 0, ew, s.y), Color(1.0, 0.1, 0.1, ea))
 	if nova_fx > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, s), Color(0.6, 0.3, 1.0, nova_fx * 0.35))
 		nova_fx = maxf(0.0, nova_fx - get_process_delta_time() * 1.5)
@@ -172,49 +261,67 @@ func _draw() -> void:
 		draw_circle(s / 2.0, s.x * 0.45, Color(1.0, 0.98, 0.9, fk * 0.6))
 		draw_circle(s / 2.0, s.x * 0.25, Color(1.0, 1.0, 1.0, fk * 0.5))
 		M.flash_fx = maxf(0.0, M.flash_fx - get_process_delta_time() * 1.2)
-	# ---- Lebensbalken (Metallrahmen) ----
-	var w := minf(s.x * 0.44, 500.0 * K)
+	# ---- schlanker Lebensbalken oben mittig (ARC-Stil) ----
+	var w := minf(s.x * 0.34, 420.0 * K)
 	var x0 := (s.x - w) / 2.0
-	var y0 := 6.0 * K + 4.0
-	var h := 26.0 * K
-	var metal := [[0.0, Color("#fdfdfd")], [0.4, Color("#b8bec6")], [0.52, Color("#6a727c")], [0.8, Color("#d4d9de")], [1.0, Color("#8a9098")]]
-	draw_polygon(PackedVector2Array([Vector2(x0 + 2, y0 + 4), Vector2(x0 + w + 2, y0 + 4), Vector2(x0 + w * 0.96 + 2, y0 + h + 4), Vector2(x0 + w * 0.04 + 2, y0 + h + 4)]), PackedColorArray([Color(0, 0, 0, 0.45)]))
-	_band(x0, x0 + w, y0, y0 + h, w * 0.04, metal)
-	var ix0 := x0 + 18.0 * K
-	var ix1 := x0 + w - 18.0 * K
-	var iy0 := y0 + 4.0 * K
-	var iy1 := y0 + h - 4.0 * K
-	var iw := ix1 - ix0
-	_band(ix0, ix1, iy0, iy1, iw * 0.015, [[0.0, Color("#1a1d22")], [1.0, Color("#34383e")]])
+	var y0 := 8.0 * K
+	var h := 8.0 * K
+	draw_rect(Rect2(x0 - 2.0, y0 - 2.0, w + 4.0, h + 4.0), Color(0, 0, 0, 0.55))
+	draw_rect(Rect2(x0, y0, w, h), Color(0.08, 0.12, 0.1, 0.85))
 	var hp: float = clampf(M.hull / 100.0, 0.0, 1.0)
-	var hst := [[0.0, Color("#a6ff8a")], [0.45, Color("#2ee02a")], [1.0, Color("#12a012")]]
+	var hc := Color("#3dff5c")
 	if hp < 0.3:
-		hst = [[0.0, Color("#ff9a8a")], [0.45, Color("#ff2a2a")], [1.0, Color("#a00000")]]
+		hc = Color("#ff3a2a")
 	elif hp < 0.6:
-		hst = [[0.0, Color("#fff08a")], [0.45, Color("#ffc020")], [1.0, Color("#c08000")]]
+		hc = Color("#ffc020")
 	if hp > 0.0:
-		_band(ix0, ix0 + iw * hp, iy0, iy1, 0.0, hst)
+		draw_rect(Rect2(x0, y0, w * hp, h), hc.darkened(0.25))
+		draw_rect(Rect2(x0, y0, w * hp, h * 0.45), hc.lightened(0.25))
+	# Segmentstriche wie im Original
+	for i in range(1, 10):
+		var sx := x0 + w * i / 10.0
+		draw_line(Vector2(sx, y0), Vector2(sx, y0 + h), Color(0, 0, 0, 0.35), 1.0)
+	draw_rect(Rect2(x0 - 2.0, y0 - 2.0, w + 4.0, h + 4.0), Color(0.6, 0.75, 0.7, 0.7), false, 1.5)
 	var sh: float = clampf(M.shield / 100.0, 0.0, 1.0)
 	if sh > 0.0:
-		draw_rect(Rect2(ix0, iy1 - 4.0 * K, iw * sh, 4.0 * K), Color("#7ff4ff"))
-		draw_rect(Rect2(ix0, iy1 - 6.0 * K, iw * sh, 2.0 * K), Color(0.37, 0.89, 1.0, 0.35))
-	# ---- Punkte, Rekord, Multiplikator, Kombo ----
-	var sc := "%06d" % int(G.score)
-	_text("⚙ " + sc, Vector2(0, y0 + h + 30.0 * K), int(27 * K), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, s.x)
+		draw_rect(Rect2(x0, y0 + h + 3.0, w * sh, 2.5 * K), Color("#7ff4ff"))
+	# ---- Punkte mit Zahnrad-Symbol darunter ----
+	var sc := "⚙ %06d" % int(G.score)
+	_text(sc, Vector2(0, y0 + h + 24.0 * K), int(17 * K), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, s.x)
+	# ---- Kombo groß in Orange, springt bei jedem Anstieg ----
 	var mult: int = int(G.mult)
-	_text("x%d" % mult, Vector2(0, y0 + h + 44.0 * K), int(13 * K), Color(1.0, 0.65, 0.24, 1.0 if mult > 1 else 0.35), HORIZONTAL_ALIGNMENT_CENTER, s.x, false)
-	var cbw := 90.0 * K
-	var cb := Rect2((s.x - cbw) / 2.0, y0 + h + 48.0 * K, cbw, 4.0 * K)
-	draw_rect(cb, Color(1, 1, 1, 0.12))
-	var ck: float = clampf(float(G.get("mult_t") if G.get("mult_t") != null else 0.0) / 3.0, 0.0, 1.0)
-	if ck > 0.0:
-		draw_rect(Rect2(cb.position, Vector2(cbw * ck, cb.size.y)), Color("#ffb030"))
-	# ---- Welle und Weltname oben links ----
-	_text("WELLE %d" % int(G.wave), Vector2(14.0 * K, 10.0 * K + 14.0 * K), int(12 * K), Color(0.78, 0.92, 1.0, 0.7), HORIZONTAL_ALIGNMENT_LEFT, -1, false)
-	_text(str(M.W.name), Vector2(14.0 * K, 10.0 * K + 27.0 * K), int(8.5 * K), Color(0.78, 0.92, 1.0, 0.5), HORIZONTAL_ALIGNMENT_LEFT, -1, false)
+	if mult > _last_mult and mult > 1:
+		combo_t = 1.0
+	_last_mult = mult
+	combo_t = maxf(0.0, combo_t - get_process_delta_time() * 1.6)
+	if mult > 1:
+		var pop := 1.0 + combo_t * 0.8
+		var ca := 0.55 + 0.45 * combo_t
+		_text("x%d" % mult, Vector2(s.x / 2.0 + w * 0.5 + 34.0 * K, y0 + h + 22.0 * K), int(26 * K * pop), Color(1.0, 0.58, 0.12, ca), HORIZONTAL_ALIGNMENT_CENTER, -1, true)
+		var ck: float = clampf(float(G.get("mult_t") if G.get("mult_t") != null else 0.0) / 3.0, 0.0, 1.0)
+		draw_rect(Rect2(s.x / 2.0 + w * 0.5 + 14.0 * K, y0 + h + 28.0 * K, 40.0 * K * ck, 2.5 * K), Color(1.0, 0.6, 0.15, 0.8))
+	# ---- Sterne live oben links, darunter Welle/Welt klein ----
+	var nstar := live_stars()
+	for i in 4:
+		var on := i < nstar
+		_text("★" if on else "☆", Vector2(14.0 * K + i * 21.0 * K, 24.0 * K), int(20 * K), Color(1.0, 0.82, 0.25) if on else Color(0.85, 0.9, 0.95, 0.75), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	_text("WELLE %d · %s" % [int(G.wave), str(M.W.name)], Vector2(14.0 * K, 38.0 * K), int(8 * K), Color(0.78, 0.92, 1.0, 0.6), HORIZONTAL_ALIGNMENT_LEFT, -1, false)
+	# ---- schmale senkrechte Balken links: Schild und Overdrive ----
+	var vy0 := s.y * 0.3
+	var vy1 := s.y * 0.66
+	var vbars := [[sh, Color("#7ff4ff")], [clampf(float(G.sp_meter) / 100.0, 0.0, 1.0) if G.od <= 0 else 1.0, Color("#b890ff")]]
+	for i in vbars.size():
+		var vx := 8.0 * K + i * 9.0 * K
+		var vk: float = vbars[i][0]
+		var vc: Color = vbars[i][1]
+		draw_rect(Rect2(vx - 1.0, vy0 - 1.0, 5.0 * K + 2.0, vy1 - vy0 + 2.0), Color(0, 0, 0, 0.5))
+		draw_rect(Rect2(vx, vy0, 5.0 * K, vy1 - vy0), Color(0.1, 0.12, 0.16, 0.7))
+		draw_rect(Rect2(vx, vy1 - (vy1 - vy0) * vk, 5.0 * K, (vy1 - vy0) * vk), vc)
+	# ---- Funkspruch unten ----
+	_draw_radio(s)
 	# ---- Boss-Balken senkrecht links ----
 	if G.boss != null and G.boss_bar != null and G.boss_bar.visible:
-		var bx := 12.0 * K + 9.0 * K
+		var bx := 30.0 * K
 		var by0 := s.y * 0.22 + 36.0 * K
 		var by1 := s.y * 0.76
 		_text("☠", Vector2(bx - 10.0 * K, by0 - 8.0 * K), int(30 * K), Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1)
@@ -294,10 +401,10 @@ func _draw() -> void:
 		var gt: Texture2D = M.assets.tex("glowTex")
 		if not cam.is_position_behind(far_p):
 			var fp := cam.unproject_position(far_p)
-			var gs := s.y * 0.11 * (1.0 + 0.1 * sin(Time.get_ticks_msec() * 0.008))
+			var gs := s.y * 0.075 * (1.0 + 0.1 * sin(Time.get_ticks_msec() * 0.008))
 			if gt != null:
-				draw_texture_rect(gt, Rect2(fp - Vector2(gs, gs) * 0.5, Vector2(gs, gs)), false, Color(cc.r, cc.g, cc.b, 0.35))
-			var cs := s.y * 0.068
+				draw_texture_rect(gt, Rect2(fp - Vector2(gs, gs) * 0.5, Vector2(gs, gs)), false, Color(cc.r, cc.g, cc.b, 0.22))
+			var cs := s.y * 0.05
 			if ch != null:
 				draw_texture_rect(ch, Rect2(fp - Vector2(cs, cs) * 0.5, Vector2(cs, cs)), false, Color(cc.r * 1.3, cc.g * 1.3, cc.b * 1.3))
 			else:
@@ -357,3 +464,5 @@ func _draw() -> void:
 		pressed[k] = pressed[k] - get_process_delta_time()
 		if pressed[k] <= 0:
 			pressed.erase(k)
+	if intro_on:
+		_draw_intro(s)

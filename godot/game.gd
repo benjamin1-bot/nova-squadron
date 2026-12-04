@@ -402,6 +402,32 @@ func banner(a: String, b := "", _big := false) -> void:
 	l_banner.text = a
 	l_banner2.text = b
 	banner_t = 2.6
+	_radio_for(a, b)
+
+## kurze Funksprüche zu Ereignissen
+func _radio_for(a: String, b: String) -> void:
+	if hud2 == null:
+		return
+	var who := "KOMMANDO"
+	var msg := ""
+	if a.contains("WEGGABELUNG"):
+		msg = pick(["Weggabelung voraus – such dir deinen Weg aus!", "Zwei Routen. Links Energie, rechts Ausrüstung.", "Gabelung! Entscheide dich schnell, Pilot."])
+	elif a.contains("WELT GESCHAFFT") or a.contains("SEKTOR GESICHERT"):
+		msg = pick(["Sauber geflogen! Sprung wird vorbereitet.", "Sektor gesichert. Gute Arbeit!"])
+	elif a.contains("NOTRUF"):
+		who = "VERBÜNDETER"
+		msg = "Hier Staffel Blau – wir werden angegriffen, Hilfe!"
+	elif a.contains("GEHEIMER"):
+		msg = "Unbekannter Weg entdeckt – sieh dich um!"
+	elif a.contains("GROSSKAMPFSCHIFF") or a.contains("MINI-BOSS"):
+		msg = "Großes Ziel im Anflug – konzentrier dein Feuer!"
+	elif a.contains("GESCHICKLICHKEIT"):
+		msg = "Enge Passage! Nicht anecken."
+	elif b.begins_with("BOSS "):
+		who = "WARNUNG"
+		msg = pick(["Massives Signal! Das ist ihr Anführer.", "Boss geortet – halte durch, Pilot!", "Achtung, großer Kontakt direkt voraus!"])
+	if msg != "":
+		hud2.radio(who, msg)
 
 func toast(t: String, col := Color(1.0, 0.8, 0.5)) -> void:
 	l_toast.text = t
@@ -1439,6 +1465,9 @@ func hit_enemy(e: Dictionary, dmg: float, at: Vector3) -> void:
 	_hit_blink(e, true)
 	M.audio.sfx("hit", -6.0, 0.15, 0.05)
 	sparks(at, Color(1.0, 0.75, 0.4), 8)
+	# Schadenszahl über dem Gegner (wie im Original)
+	if hud2 != null and not e.get("env", false):
+		hud2.pop_at(at + Vector3(randf_range(-0.6, 0.6), 1.2, 0), str(maxi(1, int(round(dmg * 15.0)))), Color(1.0, 0.95, 0.75), 12.0 * 1.5, 0.55)
 	# kurzer Einschlagblitz
 	var hf := glow(Color(1.0, 0.85, 0.6), 2.2, 0.9)
 	M.add_child(hf)
@@ -2094,9 +2123,10 @@ func _spawn_pbullet(from: Vector3, d: Vector3, col: Color, dmg: float, big: floa
 	if not _pb_mats.has(key):
 		_pb_mats[key] = bm(Color(col.r * 0.6 + 0.4, col.g * 0.6 + 0.4, col.b * 0.6 + 0.4) * 1.4, 4.0)
 	var n := Node3D.new()
-	var core := mk("pbullet", _pb_mats[key], big * 1.3, big * 1.3, 1.0)
+	# schlanker, langer Laserbolzen (ARC-Stil)
+	var core := mk("pbullet", _pb_mats[key], big * 0.7, big * 0.7, 2.6)
 	n.add_child(core)
-	var gl := glow(col, 1.8 * big, 0.7)
+	var gl := glow(col, 1.25 * big, 0.6)
 	n.add_child(gl)
 	M.add_child(n)
 	var tr: Transform3D = M.frame(M.s)
