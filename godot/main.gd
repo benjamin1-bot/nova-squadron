@@ -1653,7 +1653,7 @@ func _add_tunnel(s0: float, tl: float) -> void:
 		return
 	if world != null and world.TUN.size() > 0:
 		world.spawn_tunnel(s0, tl)
-		tunnels.append({"s0": s0, "s1": s0 + tl, "nodes": [], "told": false, "key": world.tunnel_key()})
+		tunnels.append({"s0": s0, "s1": s0 + tl, "nodes": [], "told": false, "key": world.tunnel_key(), "name": str(world.tvar.get("label", ""))})
 		return
 	var s1 := s0 + tl
 	var SEG := 40
@@ -1838,7 +1838,8 @@ func _update_tunnels() -> void:
 		var t: Dictionary = tunnels[i]
 		if not t.told and s > t.s0 - 60.0:
 			t.told = true
-			show_msg(W.tname, 2.0)
+			var tnm := str(t.get("name", ""))
+			show_msg(W.tname if tnm == "" else tnm, 2.0)
 			if game != null and game.hud2 != null:
 				game.hud2.radio("KOMMANDO", ["Höhle voraus – Scheinwerfer an!", "Enger Durchgang. Ruhig bleiben.", "Tunnel! Achte auf die Wände.", "Wir verlieren gleich den Funkkontakt … viel Glück."][randi() % 4])
 		if s > t.s1 + 80.0:

@@ -110,6 +110,9 @@ func _make_mats() -> void:
 		ground_mat.normal_texture = nt
 		ground_mat.normal_scale = 1.2
 	ground_mat.roughness = 0.9
+	ground_mat.rim_enabled = true
+	ground_mat.rim = 0.2
+	ground_mat.rim_tint = 0.6
 	ground_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 	ground_mat.specular_mode = BaseMaterial3D.SPECULAR_TOON
 	if HW.get("pano", "") == "city":
@@ -533,6 +536,9 @@ func _bore_mat() -> StandardMaterial3D:
 		bore_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 		bore_mat.specular_mode = BaseMaterial3D.SPECULAR_TOON
 		bore_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		bore_mat.rim_enabled = true
+		bore_mat.rim = 0.35
+		bore_mat.rim_tint = 0.6
 		bore_mat.albedo_texture = M.assets.tex("T_rock_map")
 		bore_mat.uv1_triplanar = true
 		bore_mat.uv1_world_triplanar = true
@@ -567,10 +573,13 @@ func bore_body(o: Dictionary) -> void:
 		var r1 := mini(NR, r0 + 7)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		st.set_smooth_group(-1)
+		if o.get("flat", false):
+			st.set_smooth_group(-1)
 		var sti := SurfaceTool.new()
 		sti.begin(Mesh.PRIMITIVE_TRIANGLES)
-		sti.set_smooth_group(-1)
+		if o.get("flat_in", true):
+			sti.set_smooth_group(-1)
+		var hole: Callable = o.get("hole", Callable())
 		for r in range(r0, r1):
 			var sa: float = ring_s.call(r)
 			var sb: float = ring_s.call(r + 1)
@@ -578,6 +587,8 @@ func bore_body(o: Dictionary) -> void:
 				var k2 := (k + 1) % SEG
 				var aa := k * TAU / SEG
 				var ab := k2 * TAU / SEG
+				if hole.is_valid() and hole.call((aa + ab) * 0.5, (sa + sb) * 0.5):
+					continue
 				var a: Vector2 = inner.call(aa, sa)
 				var b: Vector2 = inner.call(ab, sa)
 				var c: Vector2 = inner.call(aa, sb)
@@ -1099,6 +1110,402 @@ func tunnel_key() -> String:
 	tprof = TUN["welt"]
 	return "welt"
 
+
+# ======================= Tunnel-Varianten (keine zwei Höhlen gleich) =======================
+var tvar: Dictionary = {}
+var _last_tv := ""
+const TV_CRYS := {
+	"ASTEROIDENGÜRTEL KEPLER": Color(0.75, 0.88, 1.0), "GEFRORENER OZEAN NIFL": Color(0.35, 0.7, 1.0),
+	"LAVAPLANET SURTR": Color(1.0, 0.42, 0.08), "KRISTALLNEBEL": Color(0.72, 0.35, 1.0),
+	"OZEANWELT THALASSA": Color(0.2, 1.0, 0.9), "PILZWALD MYKOS": Color(0.3, 1.0, 0.75),
+	"WÜSTENPLANET ARRAKON": Color(1.0, 0.68, 0.22), "SMARAGDGÜRTEL": Color(0.25, 1.0, 0.4),
+	"GEWITTERNEBEL": Color(0.5, 0.8, 1.0), "EREIGNISHORIZONT": Color(0.7, 0.3, 1.0),
+	"SONNENKORONA HELIOS": Color(1.0, 0.75, 0.2),
+}
+
+## Variante für den nächsten Tunnel wählen: Pool je Welt, nie zweimal hintereinander dieselbe
+func _pick_tvar(s0: float, ln: float) -> void:
+	var wn := str(HW.name)
+	var pool: Array
+	if sf != null:
+		pool = ["grotte", "schlund", "spalt", "dom", "spirale"]
+	else:
+		pool = ["hoehle", "spirale", "dom", "loecher", "schlund"]
+		if wn in ["ASTEROIDENGÜRTEL KEPLER", "SMARAGDGÜRTEL"]:
+			pool += ["ringtunnel", "ringtunnel"]
+		if wn == "SONNENKORONA HELIOS":
+			pool += ["reaktor", "reaktor"]
+		if wn in ["EREIGNISHORIZONT", "GEWITTERNEBEL", "KRISTALLNEBEL"]:
+			pool += ["wurmloch", "wurmloch"]
+	pool.erase(_last_tv)
+	var k: String = pool[rng.randi() % pool.size()]
+	for ua in OS.get_cmdline_user_args():
+		if ua.begins_with("--tvar="):
+			k = ua.substr(7)
+	_last_tv = k
+	var cc: Color = TV_CRYS.get(wn, col(tprof.get("light", 0xffffff)) if not tprof.is_empty() else Color(0.6, 0.9, 1.0))
+	var v := {"kind": k, "s0": s0, "ln": ln, "sxm": 1.0, "sym": 1.0, "twist": 0.0, "cham": 0.0, "chn": 2, "cph": 0.0,
+		"rough": 1.0, "fq": 1.0, "soff": rng.randf_range(100.0, 9000.0), "hue": rng.randf_range(-0.04, 0.04),
+		"dark": rng.randf_range(0.42, 0.62) if sf == null else rng.randf_range(0.22, 0.4),
+		"cden": rng.randf_range(0.7, 1.5), "csize": rng.randf_range(0.75, 1.35), "deco_den": 1.0,
+		"crys": Color.from_hsv(fposmod(cc.h + rng.randf_range(-0.05, 0.05), 1.0), cc.s, cc.v), "label": ""}
+	match k:
+		"grotte":
+			v.sxm = rng.randf_range(1.12, 1.3); v.sym = rng.randf_range(1.0, 1.12)
+			v.cham = rng.randf_range(0.22, 0.38); v.chn = rng.randi_range(2, 3); v.label = "GROTTE"
+		"schlund":
+			v.twist = rng.randf_range(0.004, 0.009) * (-1.0 if rng.randf() < 0.5 else 1.0)
+			v.rough = rng.randf_range(1.25, 1.6); v.fq = rng.randf_range(1.3, 1.7); v.cham = 0.08; v.label = "SCHLUND"
+			v.cden *= 0.7
+		"spalt":
+			v.sym = rng.randf_range(1.3, 1.5); v.rough = rng.randf_range(0.7, 0.9); v.fq = 0.8; v.cham = 0.12; v.label = "FELSSPALT"
+		"dom":
+			v.sxm = rng.randf_range(1.25, 1.45); v.sym = rng.randf_range(1.2, 1.4); v.cham = rng.randf_range(0.4, 0.55)
+			v.chn = 1; v.cph = 0.0; v.label = "KRISTALLDOM"; v.cden *= 1.4; v.csize *= 1.3
+		"spirale":
+			v.twist = rng.randf_range(0.012, 0.02) * (-1.0 if rng.randf() < 0.5 else 1.0)
+			v.sxm = rng.randf_range(1.05, 1.15); v.rough = rng.randf_range(1.2, 1.45); v.label = "WINDUNG"
+		"hoehle":
+			v.sxm = rng.randf_range(1.0, 1.2); v.sym = rng.randf_range(1.0, 1.15); v.cham = rng.randf_range(0.1, 0.3)
+			v.chn = rng.randi_range(1, 3); v.cph = rng.randf_range(0, PI); v.label = "HÖHLE"
+		"loecher":
+			v.sxm = rng.randf_range(1.05, 1.2); v.rough = rng.randf_range(1.0, 1.3); v.label = "LÖCHRIGER ASTEROID"
+			v.cden *= 0.6
+		"ringtunnel":
+			v.sxm = 1.18; v.sym = 1.22; v.rough = 0.04; v.label = "MINENSCHACHT"; v.dark = 0.0
+		"reaktor":
+			v.sxm = 1.12; v.sym = 1.15; v.rough = 0.03; v.label = "REAKTORSCHACHT"; v.dark = 0.0
+		"wurmloch":
+			v.sxm = 1.35; v.sym = 1.35; v.rough = 0.35; v.fq = 0.6; v.label = "WURMLOCH"; v.dark = 0.0
+	tvar = v
+
+## Wandfarbe der Variante: Farbton leicht verschoben, Wände abgedunkelt (Kristalle leuchten dagegen)
+func tv_tint(c: Color) -> Color:
+	if tvar.is_empty():
+		return c
+	var h := fposmod(c.h + float(tvar.hue), 1.0)
+	var o := Color.from_hsv(h, c.s, c.v, c.a)
+	# Adern bleiben hell, die Wand wird dunkel
+	return o if c.a < 0.1 else o.darkened(float(tvar.dark))
+
+# ---------- Leuchtkristalle (ARC-Höhlen) ----------
+var _crys_hex: ArrayMesh
+var _crys_mat: ShaderMaterial
+func _crystal_hex() -> ArrayMesh:
+	if _crys_hex != null:
+		return _crys_hex
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var N := 6
+	var pts := []
+	for i in N:
+		var a := i * TAU / N
+		pts.append(Vector2(cos(a), sin(a)))
+	for i in N:
+		var p: Vector2 = pts[i] * 0.5
+		var q: Vector2 = pts[(i + 1) % N] * 0.5
+		var p2: Vector2 = pts[i] * 0.42
+		var q2: Vector2 = pts[(i + 1) % N] * 0.42
+		var A := Vector3(p.x, -0.15, p.y)
+		var B := Vector3(q.x, -0.15, q.y)
+		var C := Vector3(p2.x, 0.78, p2.y)
+		var D := Vector3(q2.x, 0.78, q2.y)
+		var T := Vector3(0, 1.0, 0)
+		for v in [A, C, B, B, C, D, C, T, D]:
+			st.add_vertex(v)
+	st.generate_normals()
+	_crys_hex = st.commit()
+	return _crys_hex
+
+func _crystal_mat() -> ShaderMaterial:
+	if _crys_mat == null:
+		_crys_mat = ShaderMaterial.new()
+		_crys_mat.shader = load("res://crystal.gdshader")
+		_crys_mat.set_shader_parameter("power", 1.15)
+	return _crys_mat
+
+## Kristall-Spitze muss außerhalb der Flugbox bleiben
+func _outside_box(p: Vector2) -> bool:
+	return pow(absf(p.x) / (BX + 3.0), 4) + pow(absf(p.y) / (BY + 3.0), 4) > 1.0
+
+func _crystal_clusters(s0: float, s1: float) -> void:
+	var cc: Color = tvar.get("crys", Color(0.5, 0.9, 1.0))
+	var den := float(tvar.get("cden", 1.0))
+	var csz := float(tvar.get("csize", 1.0))
+	var CH := 70.0
+	var chunk_s := s0
+	var tfs := []
+	var cols := []
+	var s := s0 + rng.randf_range(6.0, 16.0)
+	var nl := 0
+	while s < s1 - 6.0:
+		var a := rng.randf_range(0.0, TAU)
+		var tr: Transform3D = M.frame(s)
+		var n := rng.randi_range(3, 9)
+		var big := rng.randf_range(0.8, 1.5) * csz
+		var cen := Vector3.ZERO
+		for k in n:
+			var ak := a + rng.randf_range(-0.16, 0.16)
+			var sk := s + rng.randf_range(-3.0, 3.0)
+			var w: Vector2 = inner_pt(ak, sk) * 1.05
+			var inward := -w.normalized()
+			var L := rng.randf_range(2.0, 7.5) * big * (1.4 if k == 0 else 1.0)
+			var dir2 := inward.rotated(rng.randf_range(-0.6, 0.6))
+			# kürzen, bis die Spitze außerhalb der Flugbox liegt
+			for it in 6:
+				if _outside_box(w + dir2 * L):
+					break
+				L *= 0.65
+			if L < 1.0:
+				continue
+			var trk: Transform3D = M.frame(sk)
+			var up := (trk.basis.x * dir2.x + trk.basis.y * dir2.y + trk.basis.z * rng.randf_range(-0.45, 0.45)).normalized()
+			var side := up.cross(trk.basis.z).normalized()
+			if side.length() < 0.1:
+				side = trk.basis.x
+			var fw := side.cross(up).normalized()
+			var wid := L * rng.randf_range(0.16, 0.28)
+			var b := Basis(side, up, fw).rotated(up, rng.randf_range(0, TAU)) * Basis.from_scale(Vector3(wid, L, wid))
+			var pos := trk.origin + trk.basis.x * w.x + trk.basis.y * w.y
+			tfs.append(Transform3D(b, pos))
+			var ck := Color.from_hsv(fposmod(cc.h + rng.randf_range(-0.03, 0.03), 1.0), clampf(cc.s * rng.randf_range(0.8, 1.1), 0.0, 1.0), cc.v * rng.randf_range(0.75, 1.0))
+			cols.append(ck)
+			cen += pos + up * L * 0.5
+		var cnt := float(maxi(1, n))
+		cen /= cnt
+		# Lichthof um den Cluster, ab und zu echtes Licht an der Wand
+		var gl: Node3D = M.assets.glow(cc, rng.randf_range(7.0, 12.0) * big, 0.3)
+		gl.global_transform = Transform3D(Basis(), cen)
+		_add_static(gl, s + 12.0, s - 90.0)
+		if nl % 4 == 0:
+			var ol := OmniLight3D.new()
+			ol.light_color = cc
+			ol.light_energy = 1.4
+			ol.omni_range = 26.0
+			ol.global_transform = Transform3D(Basis(), cen)
+			_add_static(ol, s + 12.0, s - 90.0)
+		nl += 1
+		var gap := rng.randf_range(9.0, 30.0) / den
+		if rng.randf() < 0.25:
+			gap *= 0.35   # manchmal dichte Gruppen, dann wieder Lücken
+		s += gap
+		if s - chunk_s > CH or s >= s1 - 6.0:
+			_crys_flush(tfs, cols, chunk_s, s)
+			tfs = []
+			cols = []
+			chunk_s = s
+			await get_tree().process_frame
+	if not tfs.is_empty():
+		_crys_flush(tfs, cols, chunk_s, s)
+
+func _crys_flush(tfs: Array, cols: Array, sa: float, sb: float) -> void:
+	if tfs.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = _crystal_hex()
+	mm.instance_count = tfs.size()
+	for i in tfs.size():
+		mm.set_instance_transform(i, tfs[i])
+		mm.set_instance_color(i, cols[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = _crystal_mat()
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add_static(mmi, sb + 15.0, sa - 90.0)
+
+# ---------- Wurmloch ----------
+func _wormhole_tube(s0: float, ln: float) -> void:
+	var wn := str(HW.name)
+	var c1 := Color(0.25, 0.45, 1.0)
+	var c2 := Color(0.75, 0.3, 1.0)
+	match wn:
+		"GEWITTERNEBEL":
+			c1 = Color(0.3, 0.7, 1.0); c2 = Color(0.85, 0.95, 1.0)
+		"KRISTALLNEBEL":
+			c1 = Color(0.8, 0.3, 1.0); c2 = Color(1.0, 0.55, 0.9)
+		"EREIGNISHORIZONT":
+			c1 = Color(0.55, 0.15, 1.0); c2 = Color(1.0, 0.45, 0.2)
+	c1 = Color.from_hsv(fposmod(c1.h + rng.randf_range(-0.04, 0.04), 1.0), c1.s, c1.v)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://wormhole.gdshader")
+	m.set_shader_parameter("c1", c1)
+	m.set_shader_parameter("c2", c2)
+	m.set_shader_parameter("swirl", rng.randf_range(2.0, 5.0) * (-1.0 if rng.randf() < 0.5 else 1.0))
+	m.set_shader_parameter("speed", rng.randf_range(0.4, 0.9))
+	var SEG := 40
+	var NR := maxi(2, roundi(ln / 3.0))
+	var r0 := 0
+	while r0 < NR:
+		var r1 := mini(NR, r0 + 10)
+		for layer in 2:
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var sc := 1.0 if layer == 0 else 1.25
+			for r in range(r0, r1):
+				var sa := s0 + ln * r / NR
+				var sb := s0 + ln * (r + 1) / NR
+				for k in SEG:
+					var aa := k * TAU / SEG
+					var ab := (k + 1) * TAU / SEG
+					var q := []
+					for e in [[aa, sa, float(k) / SEG], [ab, sa, float(k + 1) / SEG], [aa, sb, float(k) / SEG], [ab, sb, float(k + 1) / SEG]]:
+						var p: Vector2 = inner_pt(e[0], e[1]) * sc
+						var fade := clampf(minf(e[1] - s0, s0 + ln - e[1]) / 25.0, 0.0, 1.0)
+						q.append([_w(e[1], p.x, p.y), Vector2(e[2], e[1] / 20.0 + layer * 0.37), fade * (1.0 if layer == 0 else 0.6)])
+					for j in [0, 2, 1, 1, 2, 3]:
+						st.set_color(Color(1, 1, 1, q[j][2]))
+						st.set_uv(q[j][1])
+						st.add_vertex(q[j][0])
+			var mi := _mesh_node(st.commit(), m)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_add_static(mi, s0 + ln * r1 / NR + 20.0, s0 + ln * r0 / NR - 120.0)
+		r0 = r1
+		await get_tree().process_frame
+	# Einflugring und treibende Lichtfunken
+	for se in [s0, s0 + ln]:
+		var tr: Transform3D = M.frame(se)
+		for k in 18:
+			var a := k * TAU / 18
+			var p: Vector2 = inner_pt(a, se) * 1.05
+			var g: Node3D = M.assets.glow(c1.lerp(c2, float(k % 3) / 3.0), rng.randf_range(4.0, 7.0), 0.55)
+			g.global_transform = Transform3D(Basis(), tr.origin + tr.basis.x * p.x + tr.basis.y * p.y)
+			_add_static(g, se + 20.0, se - 300.0)
+	var s := s0 + 8.0
+	while s < s0 + ln:
+		var a := rng.randf_range(0, TAU)
+		var p: Vector2 = inner_pt(a, s) * rng.randf_range(0.82, 1.0)
+		if _outside_box(p):
+			var tr2: Transform3D = M.frame(s)
+			var g2: Node3D = M.assets.glow(c2 if rng.randf() < 0.4 else c1, rng.randf_range(1.2, 3.0), 0.8)
+			g2.global_transform = Transform3D(Basis(), tr2.origin + tr2.basis.x * p.x + tr2.basis.y * p.y)
+			_add_static(g2, s + 10.0, s - 120.0)
+		s += rng.randf_range(2.5, 6.0)
+
+# ---------- Metall-/Reaktorschacht ----------
+var _metal_in: StandardMaterial3D
+func _metal_mat_in() -> StandardMaterial3D:
+	if _metal_in == null:
+		_metal_in = StandardMaterial3D.new()
+		_metal_in.vertex_color_use_as_albedo = true
+		_metal_in.metallic = 0.55
+		_metal_in.roughness = 0.42
+		_metal_in.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+		_metal_in.specular_mode = BaseMaterial3D.SPECULAR_TOON
+		_metal_in.cull_mode = BaseMaterial3D.CULL_BACK
+		_metal_in.albedo_texture = M.assets.tex("T_rust_map")
+		_metal_in.uv1_triplanar = true
+		_metal_in.uv1_world_triplanar = true
+		_metal_in.uv1_scale = Vector3.ONE * 0.12
+		_metal_in.emission_enabled = true
+		_metal_in.emission_energy_multiplier = 1.0
+		_metal_in.vertex_color_is_srgb = true
+	return _metal_in
+
+func metal_col_fn(reactor: bool) -> Callable:
+	return func(x: float, y: float, s: float) -> Color:
+		var a := atan2(y, x)
+		var u := fposmod(a / TAU * 16.0, 1.0)
+		var v := fposmod(s / 7.0, 1.0)
+		var c := Color(0.36, 0.37, 0.4) if not reactor else Color(0.32, 0.12, 0.09)
+		if u < 0.06 or v < 0.07:
+			c = c.darkened(0.55)          # Paneelfugen
+		elif fposmod(floor(a / TAU * 16.0) + floor(s / 7.0), 3.0) < 1.0:
+			c = c.lightened(0.12)
+		if reactor and absf(sin(a * 4.0)) > 0.96:
+			c = Color(1.0, 0.25, 0.08) * 1.3  # glühende Längsstreifen
+		return c
+
+func _tech_tunnel_extras(s0: float, ln: float, kind: String) -> void:
+	var reactor := kind == "reaktor"
+	if kind == "wurmloch":
+		return
+	var rib_c := Color(0.85, 0.42, 0.14) if not reactor else Color(0.42, 0.12, 0.07)
+	var rm := StandardMaterial3D.new()
+	rm.albedo_color = rib_c
+	rm.metallic = 0.5
+	rm.roughness = 0.45
+	rm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	rm.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	rm.specular_mode = BaseMaterial3D.SPECULAR_TOON
+	rm.albedo_texture = M.assets.tex("T_rust_map")
+	rm.uv1_triplanar = true
+	rm.uv1_world_triplanar = true
+	rm.uv1_scale = Vector3.ONE * 0.2
+	if reactor:
+		rm.emission_enabled = true
+		rm.emission = Color(1.0, 0.25, 0.05)
+		rm.emission_energy_multiplier = 0.35
+	var lc := Color(0.4, 0.9, 1.0) if not reactor else Color(1.0, 0.35, 0.1)
+	var lm := _unshaded(lc * 1.6, 1.0, false)
+	var s := s0 + rng.randf_range(4.0, 9.0)
+	var spacing := rng.randf_range(8.0, 14.0) if not reactor else rng.randf_range(9.0, 14.0)
+	var SEG := 32
+	while s < s0 + ln - 4.0:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_smooth_group(-1)
+		var lst := SurfaceTool.new()
+		lst.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var sa := s
+		var cnt := 0
+		while s < s0 + ln - 4.0 and cnt < 6:
+			# Spant: Ring nach innen versetzt, dicker an den Ecken
+			var th := rng.randf_range(0.8, 1.6)
+			var dep := rng.randf_range(0.88, 0.93)
+			for k in SEG:
+				var a0 := k * TAU / SEG
+				var a1 := (k + 1) * TAU / SEG
+				var o0: Vector2 = inner_pt(a0, s) * 1.01
+				var o1: Vector2 = inner_pt(a1, s) * 1.01
+				var i0 := o0 * dep
+				var i1 := o1 * dep
+				for z in [[s - th, s + th]]:
+					var A := _w(z[0], o0.x, o0.y); var B := _w(z[0], o1.x, o1.y)
+					var C := _w(z[0], i0.x, i0.y); var D := _w(z[0], i1.x, i1.y)
+					var A2 := _w(z[1], o0.x, o0.y); var B2 := _w(z[1], o1.x, o1.y)
+					var C2 := _w(z[1], i0.x, i0.y); var D2 := _w(z[1], i1.x, i1.y)
+					for v in [C, D, C2, D, D2, C2, A, C, A2, C, C2, A2, D, B, D2, B, B2, D2]:
+						st.add_vertex(v)
+			# Lichtleisten zwischen den Spanten (4 Linien)
+			for la in [PI * 0.25, PI * 0.75, PI * 1.25, PI * 1.75]:
+				var p: Vector2 = inner_pt(la, s + spacing * 0.5) * 0.985
+				var tr: Transform3D = M.frame(s + spacing * 0.5)
+				var cen := tr.origin + tr.basis.x * p.x + tr.basis.y * p.y
+				var hl := spacing * 0.35
+				var wx := (tr.basis.x * -sin(la) + tr.basis.y * cos(la)) * 0.35
+				var a := cen - tr.basis.z * hl
+				var b := cen + tr.basis.z * hl
+				for v in [a - wx, a + wx, b - wx, a + wx, b + wx, b - wx]:
+					lst.add_vertex(v)
+			cnt += 1
+			s += spacing * rng.randf_range(0.8, 1.25)
+		st.generate_normals()
+		var mi := _mesh_node(st.commit(), rm)
+		_add_static(mi, s + 20.0, sa - 90.0)
+		_add_static(_mesh_node(lst.commit(), lm), s + 20.0, sa - 90.0)
+		await get_tree().process_frame
+	# Querstreben als Hindernisse (oben oder unten, Lücke bleibt frei)
+	var sb := s0 + rng.randf_range(40.0, 70.0)
+	while sb < s0 + ln - 30.0:
+		var top := rng.randf() < 0.5
+		var yy := (1.0 if top else -1.0) * rng.randf_range(BY * 0.35, BY * 0.7)
+		var hy := rng.randf_range(1.2, 2.0)
+		var w := (BX + 7.0) * 1.2
+		M.game.add_obst(sb, 0.0, yy, w, hy, 1.4)
+		var bm := BoxMesh.new()
+		bm.size = Vector3(w * 2.0, hy * 2.0, 2.8)
+		var bmi := _mesh_node(bm, rm)
+		var tr3: Transform3D = M.frame(sb)
+		bmi.global_transform = Transform3D(tr3.basis, tr3.origin + tr3.basis.y * yy)
+		_add_static(bmi, sb + 10.0, sb - 90.0)
+		var warn: Node3D = M.assets.glow(lc, 3.0, 0.9)
+		warn.global_transform = Transform3D(Basis(), tr3.origin + tr3.basis.y * (yy + (-hy if top else hy)))
+		_add_static(warn, sb + 10.0, sb - 90.0)
+		sb += rng.randf_range(45.0, 80.0)
+
 func tunnel_mat(key: String) -> ShaderMaterial:
 	if tun_mats.has(key):
 		return tun_mats[key]
@@ -1109,8 +1516,53 @@ func tunnel_mat(key: String) -> ShaderMaterial:
 	m.set_shader_parameter("rough", 0.22 if st.get("gloss", false) else 0.8)
 	m.set_shader_parameter("metal", 0.3 if st.get("gloss", false) else 0.0)
 	m.set_shader_parameter("detail", M.assets.tex("T_rock_map"))
+	# Material je Welt: Glanz, Relief, Adern, Fresnel, Boden – nicht nur Farbe
+	var pr := tun_preset(key)
+	for k in pr.keys():
+		if k == "tex":
+			m.set_shader_parameter("detail", M.assets.tex(str(pr.tex)))
+		else:
+			m.set_shader_parameter(k, pr[k])
 	tun_mats[key] = m
 	return m
+
+func tun_preset(key: String) -> Dictionary:
+	var wn := str(HW.name)
+	if key == "ice" or wn == "GEFRORENER OZEAN NIFL":
+		# glasiges Eis: spiegelnd, Klarlack, blaue Tiefe im Fresnel, feine Risse, Reif-Glitzern
+		return {"tex": "T_light_map", "dmix": 0.25, "rough": 0.06, "spec": 1.0, "metal": 0.05, "coat": 1.0, "nstr": 0.6,
+			"rim_col": Color(0.45, 0.75, 1.0), "rim_str": 0.9, "facet": 0.12, "vein_glow": 0.5, "vein_col": Color(0.85, 0.95, 1.0), "vein_tint": 1.0, "tri": 0.05}
+	if key == "lava" or wn == "LAVAPLANET SURTR":
+		# rauer Basalt, pulsierende Lavaadern, Boden teils flüssige Glut
+		return {"tex": "T_dark_map", "dmix": 0.6, "rough": 0.95, "spec": 0.2, "nstr": 2.0, "glow": 0.04,
+			"vein_glow": 3.0, "vein_col": Color(1.0, 0.45, 0.08), "vein_tint": 1.0, "pulse": 1.0, "floor_glow": 1.4, "floor_col": Color(1.0, 0.35, 0.05)}
+	match wn:
+		"OZEANWELT THALASSA":
+			return {"tex": "T_teal_map", "rough": 0.22, "wet": 1.0, "coat": 0.6, "spec": 0.8, "nstr": 1.2,
+				"vein_glow": 1.2, "vein_col": Color(0.3, 1.0, 0.9), "vein_tint": 0.6, "pulse": 0.4, "rim_col": Color(0.1, 0.6, 0.6), "rim_str": 0.25}
+		"WÜSTENPLANET ARRAKON":
+			return {"tex": "T_orange_map", "dmix": 0.6, "rough": 1.0, "spec": 0.1, "nstr": 1.5, "sand": 1.0, "sand_col": Color(0.86, 0.7, 0.48)}
+		"PILZWALD MYKOS":
+			return {"tex": "T_purple_map", "rough": 0.35, "coat": 0.3, "spec": 0.6, "nstr": 0.8, "wobble": 0.08,
+				"vein_glow": 1.5, "vein_col": Color(0.4, 1.0, 0.8), "vein_tint": 0.7, "pulse": 0.6, "rim_col": Color(0.5, 0.2, 0.7), "rim_str": 0.3}
+		"KRISTALLNEBEL":
+			return {"tex": "T_hex_map", "dmix": 0.35, "rough": 0.1, "metal": 0.2, "spec": 1.0, "facet": 0.18, "nstr": 0.5,
+				"vein_glow": 1.2, "rim_col": Color(0.7, 0.35, 1.0), "rim_str": 0.35}
+		"SMARAGDGÜRTEL":
+			return {"tex": "T_hex_map", "dmix": 0.35, "rough": 0.1, "metal": 0.2, "spec": 1.0, "facet": 0.16, "nstr": 0.5,
+				"vein_glow": 1.2, "rim_col": Color(0.25, 1.0, 0.45), "rim_str": 0.3}
+		"GEWITTERNEBEL":
+			return {"tex": "T_dark_map", "rough": 0.8, "nstr": 1.6, "vein_glow": 1.5, "vein_col": Color(0.55, 0.8, 1.0), "vein_tint": 1.0, "flicker": 1.0}
+		"EREIGNISHORIZONT":
+			return {"tex": "T_dark_map", "dmix": 0.4, "rough": 0.3, "metal": 0.4, "spec": 0.8, "rim_col": Color(0.6, 0.2, 1.0), "rim_str": 1.2,
+				"wobble": 0.15, "vein_glow": 1.2, "vein_col": Color(0.7, 0.3, 1.0), "vein_tint": 1.0}
+		"SONNENKORONA HELIOS":
+			return {"tex": "T_rust_map", "metal": 0.5, "rough": 0.45, "glow": 0.25, "spec": 0.7, "nstr": 1.2,
+				"vein_glow": 2.5, "vein_col": Color(1.0, 0.6, 0.15), "vein_tint": 1.0, "pulse": 0.8, "floor_glow": 0.8, "floor_col": Color(1.0, 0.55, 0.1), "rim_col": Color(1.0, 0.5, 0.1), "rim_str": 0.4}
+		"ASTEROIDENGÜRTEL KEPLER":
+			# Fels mit Kratern und metallischen Einschlüssen
+			return {"tex": "T_rock_map", "rough": 0.85, "nstr": 1.8, "metal": 0.1, "vein_metal": 1.0, "vein_glow": 0.15, "vein_col": Color(0.85, 0.85, 0.9), "vein_tint": 1.0}
+	return {"nstr": 1.2}
 
 ## Material für Säulen im Tunnel: von allen Seiten sichtbar (die Röhre selbst nur von innen)
 func tunnel_mat2(key: String) -> ShaderMaterial:
@@ -1128,9 +1580,21 @@ func tunnel_r(a: float, s: float) -> float:
 	return 1.0 + (vnoise(ca * 1.6 + 5.0, sa * 1.6, s * 0.035) - 0.5) * 0.62 + (vnoise(ca * 5.0, sa * 5.0 + 3.0, s * 0.12) - 0.5) * 0.38 + (vnoise(ca * 10.0, sa * 10.0 + 7.0, s * 0.3) - 0.5) * 0.16 + ((r - 0.62) * -1.1 if r > 0.62 else 0.0)
 
 func inner_pt(a: float, s: float) -> Vector2:
-	var rough: float = float(tprof.get("rough", 1.0))
-	var rr := maxf(0.84, 1.0 + (tunnel_r(a, s) - 1.0) * rough)
-	return Vector2(cos(a) * (BX + 7.0) * rr * float(tprof.get("sx", 1.0)), sin(a) * (BY + 6.0) * rr * float(tprof.get("sy", 1.0)))
+	var v := tvar
+	var rough: float = float(tprof.get("rough", 1.0)) * float(v.get("rough", 1.0))
+	var a2 := a + float(v.get("twist", 0.0)) * (s - float(v.get("s0", 0.0)))
+	var sn := s * float(v.get("fq", 1.0)) + float(v.get("soff", 0.0))
+	var rr := maxf(0.84, 1.0 + (tunnel_r(a2, sn) - 1.0) * rough)
+	return Vector2(cos(a) * (BX + 7.0) * rr * float(tprof.get("sx", 1.0)) * float(v.get("sxm", 1.0)), sin(a) * (BY + 6.0) * rr * float(tprof.get("sy", 1.0)) * float(v.get("sym", 1.0))) * tv_cham(s)
+
+## Kammer-/Hallenfaktor der aktuellen Tunnelvariante (nur Aufweitung, nie enger)
+func tv_cham(s: float) -> float:
+	var cham := float(tvar.get("cham", 0.0))
+	if cham <= 0.0:
+		return 1.0
+	var u := clampf((s - float(tvar.s0)) / maxf(1.0, float(tvar.ln)), 0.0, 1.0)
+	var w := sin(u * PI * float(tvar.chn) + float(tvar.cph))
+	return 1.0 + cham * w * w * sin(u * PI)
 
 func col_in_fn(key: String) -> Callable:
 	var st: Dictionary = TUN[key]
@@ -1140,7 +1604,8 @@ func col_in_fn(key: String) -> Callable:
 	var veins: bool = st.get("veins", false)
 	return func(x: float, y: float, s: float) -> Color:
 		var a := atan2(y / (BY + 6.0), x / (BX + 7.0))
-		var rr := maxf(0.84, tunnel_r(a, s))
+		var a2 := a + float(tvar.get("twist", 0.0)) * (s - float(tvar.get("s0", 0.0)))
+		var rr := maxf(0.84, tunnel_r(a2, s * float(tvar.get("fq", 1.0)) + float(tvar.get("soff", 0.0))))
 		var t := clampf((rr - 0.84) / 0.7, 0.0, 1.0)
 		var n := vnoise(cos(a) * 7.0, sin(a) * 7.0, s * 0.2)
 		var c := c1.lerp(c2, clampf(t * 0.8 + (n - 0.5) * 0.4, 0.0, 1.0))
@@ -1148,16 +1613,21 @@ func col_in_fn(key: String) -> Callable:
 			c = c.lerp(c3, 0.5 * (0.5 + 0.5 * sin(y * 0.9 + n * 2.0)))
 		if veins and vnoise(cos(a) * 4.0 + 9.0, sin(a) * 4.0, s * 0.07) > 0.66:
 			c = c3
+			c.a = 0.0
 		elif not veins and n > 0.8:
 			c = c.lerp(c3, 0.7)
-		return c
+			c.a = 0.4
+		return tv_tint(c)
 
 func spawn_tunnel_body(s0: float, ln: float, key: String) -> void:
 	var sd := rng.randf_range(0, 999)
 	var ci := col_in_fn(key)
 	var inner := func(a: float, s: float) -> Vector2: return inner_pt(a, s)
+	var vk := str(tvar.get("kind", ""))
 	if sf != null:
 		await spawn_tunnel_mountain(s0, ln, key, ci, sd)
+	elif vk == "wurmloch":
+		await _wormhole_tube(s0, ln)
 	else:
 		var st: Dictionary = TUN[key]
 		var rk: Array = HW.get("rock", [st.c1, st.c2])
@@ -1187,7 +1657,10 @@ func spawn_tunnel_body(s0: float, ln: float, key: String) -> void:
 			var e := minf(1.0, minf(s - s0, s0 + ln - s) / 34.0)
 			var tap := 0.55 + 0.45 * sin(maxf(0.0, e) * PI / 2.0)
 			var fq: float = sty.fq
-			var R := R0 * tap * (1.0 + N2(ca * fq, sa * fq, s * 0.02, 1.0, sd) * float(sty.amp) + N2(ca * 6.0, sa * 6.0, s * 0.06, 1.0, sd + 4.0) * float(sty.fine)) * (0.85 + 0.15 * sin(clampf((s - s0) / ln, 0.0, 1.0) * PI))
+			# organisch ausgewaschen: weiche Großform + Rinnen (domain-warp), keine harten Facetten
+			var wx := N2(ca * 1.3, sa * 1.3, s * 0.015, 1.0, sd + 50.0) * 1.2
+			var groove := absf(N2(ca * 2.4 + wx, sa * 2.4 - wx, s * 0.03, 1.0, sd + 60.0))
+			var R := R0 * tap * (1.0 + N2(ca * fq, sa * fq, s * 0.02, 1.0, sd) * float(sty.amp) + N2(ca * 6.0, sa * 6.0, s * 0.06, 1.0, sd + 4.0) * float(sty.fine) - (1.0 - smoothstep(0.0, 0.18, groove)) * 0.09) * (0.85 + 0.15 * sin(clampf((s - s0) / ln, 0.0, 1.0) * PI))
 			var ip: Vector2 = inner_pt(a, s)
 			var o := Vector2(ca * R * float(sty.sx), sa * R * float(sty.fl))
 			if o.length() < ip.length() + 6.0:
@@ -1198,6 +1671,10 @@ func spawn_tunnel_body(s0: float, ln: float, key: String) -> void:
 		var co := func(x: float, y: float, s: float) -> Color:
 			var n := N2(x, y, s, 0.05, sd + 9.0) * 0.5 + 0.5
 			var c := c2.lerp(c1, clampf(n * 1.4, 0.0, 1.0))
+			# tiefe dunkle Spalten wie bei den ARC-Asteroiden
+			var sp := absf(N2(x, y, s, 0.035, sd + 61.0))
+			if sp < 0.06:
+				c = c.darkened(0.75 * (1.0 - sp / 0.06))
 			if n > 0.78:
 				c = c.lerp(c3, 0.35)
 			if craters > 0.0:
@@ -1211,7 +1688,17 @@ func spawn_tunnel_body(s0: float, ln: float, key: String) -> void:
 				if v < 0.05:
 					c = crack * 1.4
 			return c
-		await bore_body({"s0": s0, "len": ln, "inner": inner, "outer": outer, "col_in": ci, "col_out": co, "mat": _bore_mat(), "mat_in": tunnel_mat(key), "sd": sd, "lip": 4.0})
+		var bo := {"s0": s0, "len": ln, "inner": inner, "outer": outer, "col_in": ci, "col_out": co, "mat": _bore_mat(), "mat_in": tunnel_mat(key), "sd": sd, "lip": 4.0,
+			"flat_in": key in ["crystal", "emerald", "ice"]}
+		if vk == "ringtunnel" or vk == "reaktor":
+			bo.mat_in = _metal_mat_in()
+			bo.col_in = metal_col_fn(vk == "reaktor")
+			bo.flat_in = true
+		elif vk == "loecher":
+			var hsd := sd + 77.0
+			bo.hole = func(a: float, s: float) -> bool:
+				return sin(a) > -0.35 and N2(cos(a) * 2.2, sin(a) * 2.2, s * 0.035, 1.0, hsd) > 0.38 and minf(s - s0, s0 + ln - s) > 20.0
+		await bore_body(bo)
 		_asteroid_spikes(str(sty.spikes), s0, ln, outer, crack)
 
 var crys_mesh: CylinderMesh
@@ -1233,8 +1720,14 @@ func _place_wall(g: Node3D, s: float, x: float, y: float, a: float) -> void:
 func spawn_tunnel(s0: float, ln: float) -> void:
 	var key := tunnel_key()
 	var st: Dictionary = TUN[key]
+	_pick_tvar(s0, ln)
+	var vk := str(tvar.kind)
 	await spawn_tunnel_body(s0, ln, key)
 	var s1 := s0 + ln
+	if vk in ["wurmloch", "ringtunnel", "reaktor"]:
+		await _tech_tunnel_extras(s0, ln, vk)
+		return
+	await _crystal_clusters(s0, s1)
 	if ln > 220.0 and rng.randf() < 0.45 and M.game != null and M.game.has_method("spawn_fork"):
 		var fs := s0 + ln * 0.35
 		M.game.later(maxf(0.1, (fs - M.s - 260.0) / maxf(10.0, M.speed)), func():
@@ -1295,7 +1788,7 @@ func spawn_tunnel(s0: float, ln: float) -> void:
 			nlight += 1
 			_place_wall(g, s2, x, y, a)
 			_add_static(g, s2 + 5.0, s2 - 5.0)
-			s2 += rng.randf_range(9.0, 18.0)
+			s2 += rng.randf_range(12.0, 26.0) / float(tvar.get("deco_den", 1.0))
 			continue
 		if deco == "lava":
 			# Lavahöhle: keine Kristalle, sondern glühende Risse und Lavatropfen
@@ -1313,6 +1806,10 @@ func spawn_tunnel(s0: float, ln: float) -> void:
 			_place_wall(g, s2, x, y, a)
 			_add_static(g, s2 + 5.0, s2 - 5.0)
 			s2 += rng.randf_range(6.0, 11.0)
+			continue
+		if true:
+			# Kristalle kommen jetzt als unregelmäßige Leuchtcluster (_crystal_clusters)
+			s2 += rng.randf_range(14.0, 26.0)
 			continue
 		if deco == "ice":
 			cmat = M.assets.mat("M2.ice")
@@ -1349,7 +1846,10 @@ func spawn_tunnel(s0: float, ln: float) -> void:
 	# Tropfsteine und Felssäulen von Wand zu Wand
 	var s3 := s0 + (35.0 if ln < 200.0 else 60.0)
 	while s3 < s1 - 25.0:
-		if rng.randf() < 0.6:
+		if vk == "spalt" or vk == "spirale":
+			s3 += rng.randf_range(20.0, 40.0)
+			continue
+		if rng.randf() < (0.8 if vk == "dom" else 0.6):
 			spawn_tpillar(s3, key)
 		else:
 			var top := rng.randf() < 0.5
@@ -1384,6 +1884,9 @@ func tun_rock_mat(key: String) -> StandardMaterial3D:
 	m.uv1_triplanar = true
 	m.uv1_scale = Vector3.ONE * 0.16
 	m.next_pass = M.outline_mat
+	m.rim_enabled = true
+	m.rim = 0.3
+	m.rim_tint = 0.6
 	tun_rock_mats[key] = m
 	return m
 
@@ -1839,8 +2342,9 @@ func spawn_tunnel_mountain(s0: float, ln: float, key: String, ci: Callable, sd: 
 		topc = Color(0.3, 0.17, 0.4)
 	if gm == "lava":
 		topc = Color(0.09, 0.07, 0.065)
-	var iw := (BX + 7.0) * float(tprof.get("sx", 1.0)) * 1.35
-	var ih := (BY + 6.0) * float(tprof.get("sy", 1.0)) * 1.35
+	var cmx := 1.0 + float(tvar.get("cham", 0.0)) * 0.7
+	var iw := (BX + 7.0) * float(tprof.get("sx", 1.0)) * float(tvar.get("sxm", 1.0)) * cmx * 1.35
+	var ih := (BY + 6.0) * float(tprof.get("sy", 1.0)) * float(tvar.get("sym", 1.0)) * cmx * 1.35
 	var Wh := iw + rng.randf_range(20.0, 36.0)
 	var Ht := ih + rng.randf_range(20.0, 42.0)
 	var Dd := rng.randf_range(16.0, 26.0)
@@ -2740,7 +3244,7 @@ func _asteroid_spikes(kind: String, s0: float, ln: float, outer: Callable, crack
 					var gl2: Node3D = M.assets.glow(crack, rng.randf_range(16, 30), 0.3)
 					g.add_child(gl2)
 			"glow":
-				var gl3: Node3D = M.assets.glow(crack, rng.randf_range(12, 24), 0.45)
+				var gl3: Node3D = M.assets.glow(crack, rng.randf_range(6, 11), 0.18)
 				g.add_child(gl3)
 		g.transform = Transform3D(bas, tr.origin + tr.basis.x * p.x + tr.basis.y * p.y - up * 1.5)
 		_add_static(g, s + 30.0, s - 30.0)
