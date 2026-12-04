@@ -478,6 +478,9 @@ func _ready() -> void:
 			set_meta("quick", true)
 		elif a == "--menushot":
 			set_meta("menushot", true)
+		elif a == "--cshot":
+			set_meta("quick", true)
+			set_meta("cshot", true)
 		elif a == "--tunnelshot":
 			set_meta("quick", true)
 			set_meta("tshot", true)
@@ -537,7 +540,7 @@ func _ready() -> void:
 	if autotest:
 		audio.music_on = false
 		audio.sfx_on = false
-	game = load("res://game_f.gd").new()
+	game = load("res://game_c.gd").new()
 	add_child(game)
 	game.setup(self)
 	if menu_mode:
@@ -2603,6 +2606,9 @@ func _autotest_step(dt: float) -> void:
 			tt["tin"] = true
 			await _screenshot("fels_innen")
 			get_tree().quit()
+		return
+	if has_meta("cshot"):
+		next_tunnel_s = maxf(next_tunnel_s, s + 2000.0)
 		return
 	if has_meta("quick"):
 		next_tunnel_s = maxf(next_tunnel_s, s + 2000.0)

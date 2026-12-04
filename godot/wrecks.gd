@@ -388,18 +388,27 @@ func _stat(n: Node3D, sv: float, x: float, y: float, nodes: Array) -> void:
 	n.global_transform = Transform3D(tr.basis, tr.origin + tr.basis.x * x + tr.basis.y * y)
 	nodes.append(n)
 
+var last_hangar := ""
+## Durchflug-Varianten: Trägerhangar, zerfetztes Wrack, Stations-Dock – nie zweimal hintereinander gleich
 func spawn_hangar(s0: float, ln: float) -> Array:
 	var nodes: Array = []
-	var W := 30.0
-	var H := 21.0
-	var sec := _hsec(28, 7.0)
+	var opts: Array = ["traeger", "wrack"] if M.W.has("wrecks") else ["dock", "traeger"]
+	opts.append("wrack" if M.W.has("wrecks") else "dock")
+	if opts.size() > 1:
+		opts.erase(last_hangar)
+	var V: String = opts[rng.randi() % opts.size()]
+	last_hangar = V
+	var W := rand(27.0, 34.0)
+	var H := rand(18.0, 24.0)
+	var sec := _hsec(28, {"traeger": 7.0, "wrack": 4.0, "dock": 10.0}[V])
 	var sd := rand(0, 99)
+	var thr: float = {"traeger": 0.67, "wrack": 0.56, "dock": 0.86}[V]
 	var hole := func(sv: float, k: int) -> bool:
 		var a := float(k) / 28 * TAU
 		var sn := sin(a)
 		if sn < -0.45 or sv < s0 + 14 or sv > s0 + ln - 14:
 			return false
-		return noise.get_noise_3d(cos(a) * 2 + sd, sn * 2, sv * 0.03) * 0.5 + 0.5 > 0.67
+		return noise.get_noise_3d(cos(a) * 2 + sd, sn * 2, sv * 0.03) * 0.5 + 0.5 > thr
 	var sv := s0
 	while sv < s0 + ln - 0.1:
 		var l := minf(60.0, s0 + ln - sv)
@@ -459,7 +468,56 @@ func spawn_hangar(s0: float, ln: float) -> Array:
 			ol.omni_range = 34.0
 			_stat(ol, x, 0, H - 2, nodes)
 		x += rand(14, 22)
+	_hangar_extra(V, s0, ln, W, H, nodes)
 	return nodes
+
+func _hangar_extra(V: String, s0: float, ln: float, W: float, H: float, nodes: Array) -> void:
+	match V:
+		"wrack":
+			# zerbrochene Spanten an den Wänden, Notbeleuchtung orange, glimmende Bruchkanten
+			var x := s0 + 8.0
+			while x < s0 + ln - 8.0:
+				var rib := Node3D.new()
+				var a0 := rand(0.1, 0.6)
+				for k in 7:
+					var a := a0 + k * rand(0.35, 0.5)
+					if rng.randf() < 0.25:
+						continue
+					var r := Vector2(pow(cos(a), 0.5) * W, pow(sin(a), 0.5) * H)
+					rib.add_child(mk(box, m_rust if k % 2 else m_dark, 1.6, 1.6, rand(5.0, 9.0), r.x, r.y, 0, 0, 0, a))
+					rib.add_child(mk(box, m_rust, 1.6, 1.6, rand(5.0, 9.0), -r.x, r.y, 0, 0, 0, -a))
+				if rng.randf() < 0.7:
+					var gl: MeshInstance3D = M.game.glow(Color(1.0, 0.5, 0.15), rand(3.0, 5.0), 0.7)
+					gl.position = Vector3(rand(-W * 0.8, W * 0.8), H - 2.0, 0)
+					rib.add_child(gl)
+				_stat(rib, x, 0, 0, nodes)
+				var ol := OmniLight3D.new()
+				ol.light_color = Color(1.0, 0.45, 0.15)
+				ol.light_energy = 1.4
+				ol.omni_range = 26.0
+				_stat(ol, x + 4.0, rand(-W * 0.5, W * 0.5), rand(-H * 0.3, H * 0.6), nodes)
+				x += rand(16.0, 26.0)
+		"dock":
+			# saubere Stationsröhre: Fensterbänder, blaue Lichtleisten, angedockte Fähren
+			var x2 := s0 + 6.0
+			while x2 < s0 + ln - 6.0:
+				var fr := Node3D.new()
+				for sy in [-1.0, 1.0]:
+					fr.add_child(mk(box, m_winb if m_winb != null else m_win, 2 * W * 0.85, 0.5, 3.0, 0, sy * (H - 0.6), 0))
+				for sx in [-1.0, 1.0]:
+					fr.add_child(mk(box, m_win, 0.4, H * 0.5, 6.0, sx * (W - 0.8), H * 0.15, 0))
+					fr.add_child(mk(box, m_dark, 2.0, 2 * H, 1.2, sx * (W - 1.0), 0, 3.5))
+				_stat(fr, x2, 0, 0, nodes)
+				if rng.randf() < 0.35:
+					var sh := Node3D.new()
+					sh.add_child(mk(box, m_wreck, 4.0, 2.4, 9.0))
+					sh.add_child(mk(box, m_dark, 10.0, 0.3, 3.0, 0, -0.2, 1.0))
+					sh.add_child(mk(sph, m_win, 1.0, 0.6, 1.4, 0, 1.0, -2.5))
+					var side := -1.0 if rng.randf() < 0.5 else 1.0
+					_stat(sh, x2 + 5.0, side * rand(W * 0.3, W * 0.7), (H - 3.0) * (-1.0 if rng.randf() < 0.6 else 1.0), nodes)
+				x2 += rand(18.0, 28.0)
+		_:
+			pass
 
 
 func _aabb(n: Node) -> AABB:
